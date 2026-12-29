@@ -203,4 +203,71 @@ describe('MenuBar Component', () => {
             expect(titleStore.getActions()).toEqual([setProjectTitle('New title')]);
         });
     });
+
+    describe('import project menu item', () => {
+        const getStoreWithFileMenu = ({hasProjectList}) => configureStore()({
+            locales: {
+                isRtl: false,
+                locale: 'en-US'
+            },
+            scratchGui: {
+                config: {
+                    storage: hasProjectList ? {listProjects: () => Promise.resolve([])} : {}
+                },
+                menus: {
+                    ...menuInitialState,
+                    fileMenu: true
+                },
+                projectState: {
+                    loadingState: LoadingState.SHOWING_WITHOUT_ID
+                },
+                settings: {
+                    colorMode: DEFAULT_MODE
+                },
+                timeTravel: {
+                    year: 'NOW'
+                },
+                vm: new VM(),
+                platform: {
+                    platform: PLATFORM.WEB
+                }
+            }
+        });
+
+        test('shows "Merge file" and calls handler when hasProjectList is false', () => {
+            const onStartSelectingProjectImport = jest.fn();
+            renderWithIntl(
+                <Provider store={getStoreWithFileMenu({hasProjectList: false})}>
+                    <MenuBar
+                        canManageFiles
+                        onStartSelectingProjectImport={onStartSelectingProjectImport}
+                    />
+                </Provider>
+            );
+
+            const menuItem = screen.getByText('Merge file');
+            expect(menuItem).toBeTruthy();
+
+            fireEvent.click(menuItem);
+            expect(onStartSelectingProjectImport).toHaveBeenCalledTimes(1);
+        });
+
+        test('shows "Merge file" and calls handler when hasProjectList is true', () => {
+            const onStartSelectingProjectImport = jest.fn();
+            renderWithIntl(
+                <Provider store={getStoreWithFileMenu({hasProjectList: true})}>
+                    <MenuBar
+                        canManageFiles
+                        onStartSelectingProjectImport={onStartSelectingProjectImport}
+                    />
+                </Provider>
+            );
+
+            const menuItem = screen.getByText('Merge file');
+            expect(menuItem).toBeTruthy();
+
+            fireEvent.click(menuItem);
+            expect(onStartSelectingProjectImport).toHaveBeenCalledTimes(1);
+        });
+    });
 });

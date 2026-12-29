@@ -16,11 +16,15 @@ const Runtime = require('./engine/runtime');
 const StringUtil = require('./util/string-util');
 const formatMessage = require('format-message');
 
+const Comment = require('./engine/comment');
+const StageLayering = require('./engine/stage-layering');
 const Variable = require('./engine/variable');
+const VariableUtil = require('./util/variable-util');
 const newBlockIds = require('./util/new-block-ids');
+const uid = require('./util/uid');
 
 const {loadCostume} = require('./import/load-costume.js');
-const {loadSound} = require('./import/load-sound.js');
+const {loadSound, loadSoundFromAsset} = require('./import/load-sound.js');
 const {serializeSounds, serializeCostumes} = require('./serialization/serialize-assets');
 require('canvas-toBlob');
 
@@ -305,11 +309,11 @@ class VirtualMachine extends EventEmitter {
     }
 
     /**
-     * Load a Scratch project from a .sb, .sb2, .sb3 or json string.
-     * @param {string | object} input A json string, object, or ArrayBuffer representing the project to load.
-     * @returns {!Promise} Promise that resolves after targets are installed.
+     * Validate and parse a project input (.sb, .sb2, or .sb3).
+     * @param {string | object} input A json string, object, or ArrayBuffer representing the project.
+     * @returns {!Promise.<Array>} Promise resolving to [projectJSON, zip].
      */
-    loadProject (input) {
+    _validateProject (input) {
         if (typeof input === 'object' && !(input instanceof ArrayBuffer) &&
           !ArrayBuffer.isView(input)) {
             // If the input is an object and not any ArrayBuffer
@@ -321,7 +325,7 @@ class VirtualMachine extends EventEmitter {
             input = JSON.stringify(input);
         }
 
-        const validationPromise = new Promise((resolve, reject) => {
+        return new Promise((resolve, reject) => {
             const validate = require('scratch-parser');
             // The second argument of false below indicates to the validator that the
             // input should be parsed/validated as an entire project (and not a single sprite)
@@ -352,12 +356,49 @@ class VirtualMachine extends EventEmitter {
                 // an SB1File.
                 return Promise.reject(error);
             });
+    }
 
-        return validationPromise
+    /**
+     * Load a Scratch project from a .sb, .sb2, .sb3 or json string.
+     * @param {string | object} input A json string, object, or ArrayBuffer representing the project to load.
+     * @returns {!Promise} Promise that resolves after targets are installed.
+     */
+    loadProject (input) {
+        return this._validateProject(input)
             .then(validatedInput => this.deserializeProject(validatedInput[0], validatedInput[1]))
             .then(() => this.runtime.handleProjectLoaded())
             .catch(error => {
                 // Intentionally rejecting here (want errors to be handled by caller)
+                if (Object.prototype.hasOwnProperty.call(error, 'validationError')) {
+                    return Promise.reject(JSON.stringify(error));
+                }
+                return Promise.reject(error);
+            });
+    }
+
+    /**
+     * Import and merge a Scratch project (.sb, .sb2, .sb3 or json string) into the current project
+     * without clearing existing targets, assets, variables, or monitors.
+     * @param {string | object} input A json string, object, or ArrayBuffer representing the project to import.
+     * @returns {!Promise} Promise that resolves after targets are merged.
+     */
+    importProject (input) {
+        return this._validateProject(input)
+            .then(([projectJSON, zip]) => {
+                const projectVersion = projectJSON.projectVersion;
+                if (projectVersion === 2) {
+                    const sb2 = require('./serialization/sb2');
+                    return sb2.deserialize(projectJSON, this.runtime, false, zip, true);
+                }
+                if (projectVersion === 3) {
+                    const sb3 = require('./serialization/sb3');
+                    return sb3.deserialize(projectJSON, this.runtime, zip, false, true);
+                }
+                // eslint-disable-next-line prefer-promise-reject-errors
+                return Promise.reject('Unable to verify Scratch Project version.');
+            })
+            .then(({targets, extensions, monitors}) => this.mergeTargets(targets, extensions, monitors))
+            .catch(error => {
                 if (Object.prototype.hasOwnProperty.call(error, 'validationError')) {
                     return Promise.reject(JSON.stringify(error));
                 }
@@ -578,6 +619,314 @@ class VirtualMachine extends EventEmitter {
             this.emitWorkspaceUpdate();
             this.runtime.setEditingTarget(this.editingTarget);
             this.runtime.ioDevices.cloud.setStage(this.runtime.getTargetForStage());
+        });
+    }
+
+    /**
+     * Merge deserialized targets, stage assets/scripts/comments, variables, extensions, and monitors
+     * into the currently loaded project without clearing it.
+     * @param {Array.<Target>} targets - the targets to be merged
+     * @param {ImportedExtensionsInfo} extensions - metadata about extensions used by these targets
+     * @param {Array.<object>} [monitors] - optional SB3 monitor descriptors to merge
+     * @returns {Promise} resolved once targets have been merged
+     */
+    mergeTargets (targets, extensions, monitors) {
+        const existingStage = this.runtime.getTargetForStage();
+        if (!existingStage) {
+            return this.installTargets(targets, extensions, true);
+        }
+
+        const extensionPromises = [];
+        extensions.extensionIDs.forEach(extensionID => {
+            if (!this.extensionManager.isExtensionLoaded(extensionID)) {
+                const extensionURL = extensions.extensionURLs.get(extensionID) || extensionID;
+                extensionPromises.push(this.extensionManager.loadExtensionURL(extensionURL));
+            }
+        });
+
+        const validTargets = targets.filter(target => !!target);
+
+        const renameAssetReferences = (targetList, nameMap, assetType) => {
+            if (nameMap.size === 0) return;
+            const entries = Array.from(nameMap.entries()).filter(([oldName, newName]) => oldName !== newName);
+            if (entries.length === 0) return;
+            const oldNames = new Set(entries.map(([oldName]) => oldName));
+            const needsTwoPass = entries.some(([, newName]) => oldNames.has(newName));
+            if (needsTwoPass) {
+                const tempEntries = entries.map(([oldName, newName]) => [oldName, `__tmp_${uid()}__`, newName]);
+                targetList.forEach(target => {
+                    tempEntries.forEach(([oldName, tempName]) => {
+                        target.blocks.updateAssetName(oldName, tempName, assetType);
+                    });
+                    tempEntries.forEach(([, tempName, newName]) => {
+                        target.blocks.updateAssetName(tempName, newName, assetType);
+                    });
+                });
+            } else {
+                targetList.forEach(target => {
+                    entries.forEach(([oldName, newName]) => {
+                        target.blocks.updateAssetName(oldName, newName, assetType);
+                    });
+                });
+            }
+        };
+
+        return Promise.all(extensionPromises).then(() => {
+            extensions.extensionIDs.forEach(extensionID => {
+                const extensionURL = extensions.extensionURLs.get(extensionID);
+                if (extensionURL && !this.extensionManager.isExtensionLoaded(extensionID)) {
+                    this.runtime.unloadedExtensionURLs.set(extensionID, extensionURL);
+                }
+            });
+
+            const importedStage = validTargets.find(t => t.isStage);
+            const importedSprites = validTargets.filter(t => !t.isStage);
+
+            // Resolve sprite name conflicts across imported targets only.
+            const usedSpriteNames = new Set(
+                this.runtime.targets.filter(t => t.isSprite()).map(t => t.sprite.name)
+            );
+            const spriteNameMap = new Map();
+            importedSprites.forEach(spriteTarget => {
+                const oldName = spriteTarget.sprite.name;
+                const newName = StringUtil.unusedName(oldName, Array.from(usedSpriteNames));
+                usedSpriteNames.add(newName);
+                spriteTarget.sprite.name = newName;
+                if (newName !== oldName) {
+                    spriteNameMap.set(oldName, newName);
+                }
+            });
+            renameAssetReferences(validTargets, spriteNameMap, 'sprite');
+
+            // Merge imported stage backdrops (costumes).
+            if (importedStage) {
+                const backdropNameMap = new Map();
+                importedStage.sprite.costumes.forEach(costume => {
+                    const oldName = costume.name;
+                    existingStage.addCostume(costume);
+                    if (costume.name !== oldName) {
+                        backdropNameMap.set(oldName, costume.name);
+                    }
+                });
+                renameAssetReferences(validTargets, backdropNameMap, 'backdrop');
+            }
+
+            // Merge imported stage sounds.
+            const soundPromises = [];
+            const soundNameMap = new Map();
+            if (importedStage) {
+                importedStage.sprite.sounds.forEach(sound => {
+                    const oldName = sound.name;
+                    const clonedSound = Object.assign({}, sound);
+                    existingStage.addSound(clonedSound);
+                    if (clonedSound.name !== oldName) {
+                        soundNameMap.set(oldName, clonedSound.name);
+                    }
+                    if (clonedSound.asset) {
+                        soundPromises.push(
+                            loadSoundFromAsset(
+                                clonedSound, clonedSound.asset, this.runtime, existingStage.sprite.soundBank
+                            )
+                        );
+                    }
+                });
+            }
+
+            return Promise.all(soundPromises).then(() => {
+                if (importedStage) {
+                    renameAssetReferences([importedStage], soundNameMap, 'sound');
+                }
+
+                // Merge global variables, lists, broadcasts & resolve variable ID collisions.
+                const existingVarIds = new Set();
+                this.runtime.targets.forEach(t => {
+                    Object.keys(t.variables).forEach(id => existingVarIds.add(id));
+                });
+                const importedVarRefs = VariableUtil.getAllVarRefsForTargets(validTargets, true);
+                const varIdMap = new Map();
+
+                if (importedStage) {
+                    Object.values(importedStage.variables).forEach(variable => {
+                        const oldId = variable.id;
+                        const existingVar = variable.type === Variable.BROADCAST_MESSAGE_TYPE ?
+                            existingStage.lookupBroadcastMsg(null, variable.name) :
+                            existingStage.lookupVariableByNameAndType(variable.name, variable.type);
+
+                        if (existingVar) {
+                            varIdMap.set(oldId, {
+                                newId: existingVar.id,
+                                newName: existingVar.name,
+                                merged: true
+                            });
+                            if (importedVarRefs[oldId]) {
+                                VariableUtil.updateVariableIdentifiers(
+                                    importedVarRefs[oldId], existingVar.id, existingVar.name
+                                );
+                            }
+                        } else {
+                            let nameChanged = false;
+                            if (variable.type === Variable.SCALAR_TYPE || variable.type === Variable.LIST_TYPE) {
+                                const freshName = StringUtil.unusedName(
+                                    variable.name, this.runtime.getAllVarNamesOfType(variable.type)
+                                );
+                                if (freshName !== variable.name) {
+                                    variable.name = freshName;
+                                    nameChanged = true;
+                                }
+                            }
+                            const newId = existingVarIds.has(oldId) ? uid() : oldId;
+                            variable.id = newId;
+                            existingStage.variables[newId] = variable;
+                            existingVarIds.add(newId);
+                            varIdMap.set(oldId, {
+                                newId: newId,
+                                newName: variable.name,
+                                merged: false
+                            });
+                            if ((newId !== oldId || nameChanged) && importedVarRefs[oldId]) {
+                                VariableUtil.updateVariableIdentifiers(
+                                    importedVarRefs[oldId], newId, nameChanged ? variable.name : null
+                                );
+                            }
+                        }
+                    });
+                }
+
+                // Resolve local variable ID collisions in imported sprites.
+                importedSprites.forEach(spriteTarget => {
+                    const spriteVarRefs = spriteTarget.blocks.getAllVariableAndListReferences();
+                    Object.keys(spriteTarget.variables).forEach(oldId => {
+                        const variable = spriteTarget.variables[oldId];
+                        if (existingVarIds.has(oldId)) {
+                            const newId = uid();
+                            delete spriteTarget.variables[oldId];
+                            variable.id = newId;
+                            spriteTarget.variables[newId] = variable;
+                            varIdMap.set(oldId, {
+                                newId: newId,
+                                newName: variable.name,
+                                merged: false
+                            });
+                            if (spriteVarRefs[oldId]) {
+                                VariableUtil.updateVariableIdentifiers(spriteVarRefs[oldId], newId);
+                            }
+                        }
+                        existingVarIds.add(variable.id);
+                    });
+                });
+
+                // Merge imported stage blocks and comments into existingStage.
+                if (importedStage) {
+                    const importedBlocks = Object.values(importedStage.blocks._blocks);
+                    const importedComments = Object.values(importedStage.comments);
+                    if (importedBlocks.length > 0 || importedComments.length > 0) {
+                        let hasExistingItems = false;
+                        let maxX = -Infinity;
+                        Object.values(existingStage.blocks._blocks).forEach(b => {
+                            if (b.topLevel) {
+                                hasExistingItems = true;
+                                const bx = typeof b.x === 'number' ? b.x : 0;
+                                if (bx > maxX) maxX = bx;
+                            }
+                        });
+                        Object.values(existingStage.comments).forEach(c => {
+                            if (!c.blockId) {
+                                hasExistingItems = true;
+                                const cx = typeof c.x === 'number' ? c.x : 0;
+                                if (cx > maxX) maxX = cx;
+                            }
+                        });
+                        const offsetX = hasExistingItems ? Math.max(maxX, 0) + 400 : 0;
+
+                        const copiedBlocks = JSON.parse(JSON.stringify(importedBlocks));
+                        const oldIds = importedBlocks.map(b => b.id);
+                        newBlockIds(copiedBlocks);
+                        const oldToNewBlockId = {};
+                        const copiedBlocksById = {};
+                        copiedBlocks.forEach((block, index) => {
+                            oldToNewBlockId[oldIds[index]] = block.id;
+                            copiedBlocksById[block.id] = block;
+                            if (block.topLevel) {
+                                block.x = (block.x || 0) + offsetX;
+                            }
+                        });
+
+                        importedComments.forEach(comment => {
+                            const newCommentId = uid();
+                            const mappedBlockId = comment.blockId ? (oldToNewBlockId[comment.blockId] || null) : null;
+                            const newComment = new Comment(
+                                newCommentId,
+                                comment.text,
+                                mappedBlockId ? comment.x : (comment.x || 0) + offsetX,
+                                comment.y,
+                                comment.width,
+                                comment.height,
+                                comment.minimized
+                            );
+                            newComment.blockId = mappedBlockId;
+                            if (mappedBlockId && copiedBlocksById[mappedBlockId]) {
+                                copiedBlocksById[mappedBlockId].comment = newCommentId;
+                            }
+                            existingStage.comments[newCommentId] = newComment;
+                        });
+
+                        copiedBlocks.forEach(block => {
+                            existingStage.blocks.createBlock(block);
+                        });
+                    }
+
+                    // Clean up temporary importedStage without calling dispose()
+                    // (which would decrement runtime._cloneCounter).
+                    if (importedStage.renderer && importedStage.drawableID !== null) {
+                        importedStage.renderer.destroyDrawable(
+                            importedStage.drawableID, StageLayering.BACKGROUND_LAYER
+                        );
+                    }
+                    importedStage.sprite.dispose();
+                }
+
+                // Install imported sprites in their relative layer order.
+                importedSprites.sort((a, b) => (a.layerOrder || 0) - (b.layerOrder || 0));
+                importedSprites.forEach(target => {
+                    delete target.layerOrder;
+                    this.runtime.addTarget(target);
+                    (/** @type RenderedTarget */ target).updateAllDrawableProperties();
+                    target.fixUpVariableReferences();
+                });
+
+                // Merge SB3 monitors after targets and variables are finalized.
+                if (monitors && monitors.length > 0) {
+                    const sb3 = require('./serialization/sb3');
+                    monitors.forEach(monitorDesc => {
+                        const m = Object.assign({}, monitorDesc, {
+                            params: monitorDesc.params ? Object.assign({}, monitorDesc.params) : {}
+                        });
+                        if (m.spriteName && spriteNameMap.has(m.spriteName)) {
+                            m.spriteName = spriteNameMap.get(m.spriteName);
+                        }
+                        if (m.opcode === 'data_variable' || m.opcode === 'data_listcontents') {
+                            const entry = varIdMap.get(m.id);
+                            if (entry && entry.merged) return;
+                            if (entry) {
+                                m.id = entry.newId;
+                                const paramKey = m.opcode === 'data_variable' ? 'VARIABLE' : 'LIST';
+                                m.params[paramKey] = entry.newName;
+                            }
+                        }
+                        if (this.runtime._monitorState.has(m.id)) return;
+                        sb3.deserializeMonitor(m, this.runtime, this.runtime.targets, extensions);
+                    });
+                }
+
+                if (importedSprites.length > 0) {
+                    this.editingTarget = importedSprites[0];
+                }
+
+                this.emitTargetsUpdate(true);
+                this.emitWorkspaceUpdate();
+                this.runtime.setEditingTarget(this.editingTarget);
+                this.runtime.emitProjectChanged();
+            });
         });
     }
 

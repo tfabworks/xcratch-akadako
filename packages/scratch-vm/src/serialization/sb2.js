@@ -522,7 +522,7 @@ const parseScratchAssets = function (object, runtime, topLevel, zip) {
  *   into costumes and sounds
  * @returns {!Promise.<Array.<Target>>} Promise for the loaded targets when ready, or null for unsupported objects.
  */
-const parseScratchObject = function (object, runtime, extensions, topLevel, zip, assets) {
+const parseScratchObject = function (object, runtime, extensions, topLevel, zip, assets, optSkipMonitors = false) {
     if (!Object.prototype.hasOwnProperty.call(object, 'objName')) {
         if (Object.prototype.hasOwnProperty.call(object, 'listName')) {
             // Shim these objects so they can be processed as monitors
@@ -754,7 +754,9 @@ const parseScratchObject = function (object, runtime, extensions, topLevel, zip,
     if (object.children) {
         for (let m = 0; m < object.children.length; m++) {
             childrenPromises.push(
-                parseScratchObject(object.children[m], runtime, extensions, false, zip, assets.children[m])
+                parseScratchObject(
+                    object.children[m], runtime, extensions, false, zip, assets.children[m], optSkipMonitors
+                )
             );
         }
     }
@@ -822,8 +824,10 @@ const parseScratchObject = function (object, runtime, extensions, topLevel, zip,
             // It is specifically important that all the scripts in the project
             // have been parsed and all the relevant targets exist, have uids,
             // and have their variables initialized.
-            for (let n = 0; n < deferredMonitors.length; n++) {
-                parseMonitorObject(deferredMonitors[n], runtime, targets, extensions);
+            if (!optSkipMonitors) {
+                for (let n = 0; n < deferredMonitors.length; n++) {
+                    parseMonitorObject(deferredMonitors[n], runtime, targets, extensions);
+                }
             }
             return targets;
         })
@@ -855,9 +859,10 @@ const reorderParsedTargets = function (targets) {
  * @param {!Runtime} runtime Runtime object to load all structures into.
  * @param {boolean=} optForceSprite If set, treat as sprite (Sprite2).
  * @param {?object} zip Optional zipped assets for local file import
+ * @param {boolean} [optSkipMonitors] If true, skip applying monitors to the runtime
  * @returns {Promise.<ImportedProject>} Promise that resolves to the loaded targets when ready.
  */
-const sb2import = function (json, runtime, optForceSprite, zip) {
+const sb2import = function (json, runtime, optForceSprite, zip, optSkipMonitors = false) {
     const extensions = {
         extensionIDs: new Set(),
         extensionURLs: new Map()
@@ -867,7 +872,7 @@ const sb2import = function (json, runtime, optForceSprite, zip) {
         // storage have some time to send off asset requests.
         .then(assets => Promise.resolve(assets))
         .then(assets => (
-            parseScratchObject(json, runtime, extensions, !optForceSprite, zip, assets)
+            parseScratchObject(json, runtime, extensions, !optForceSprite, zip, assets, optSkipMonitors)
         ))
         .then(reorderParsedTargets)
         .then(targets => ({

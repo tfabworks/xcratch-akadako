@@ -451,6 +451,17 @@ class MenuBar extends React.Component {
                 id="gui.menuBar.new"
             />
         );
+        const importProjectItem = (
+            <MenuItem
+                onClick={this.props.onStartSelectingProjectImport}
+            >
+                <FormattedMessage
+                    defaultMessage="Merge file"
+                    description="Menu bar item for importing and merging another project into the current project" // eslint-disable-line max-len
+                    id="xcratch.menuBar.importProject"
+                />
+            </MenuItem>
+        );
         const saveToComputerItem = (
             <SB3Downloader>{(className, downloadProjectCallback) => (
                 <MenuItem
@@ -566,7 +577,7 @@ class MenuBar extends React.Component {
                                         )}
                                     </MenuSection>
                                     {(this.props.canSave || this.props.canCreateCopy || this.props.canRemix ||
-                                        this.props.canSaveProjectVersion || this.props.hasProjectList) && (
+                                        this.props.canSaveProjectVersion) && (
                                         <MenuSection>
                                             {this.props.canSave && (
                                                 <MenuItem onClick={this.handleClickSave}>
@@ -582,7 +593,6 @@ class MenuBar extends React.Component {
                                                     />
                                                 </MenuItem>
                                             )}
-                                            {this.props.hasProjectList && saveToComputerItem}
                                             {this.props.canCreateCopy && (
                                                 <MenuItem onClick={this.handleClickSaveAsCopy}>
                                                     {createCopyMessage}
@@ -613,9 +623,12 @@ class MenuBar extends React.Component {
                                             >
                                                 {this.props.intl.formatMessage(sharedMessages.loadFromComputerTitle)}
                                             </MenuItem>
-                                            {saveToComputerItem}
                                         </MenuSection>
                                     )}
+                                    <MenuSection>
+                                        {saveToComputerItem}
+                                        {importProjectItem}
+                                    </MenuSection>
                                 </MenuBarMenu>
                             </div>
                         )}
@@ -1071,6 +1084,7 @@ MenuBar.propTypes = {
     onSetTimeTravelMode: PropTypes.func,
     onShare: PropTypes.func,
     onStartSelectingFileUpload: PropTypes.func,
+    onStartSelectingProjectImport: PropTypes.func,
     // onToggleLoginOpen: PropTypes.func,
     platform: PropTypes.oneOf(Object.keys(PLATFORM)),
     projectChanged: PropTypes.bool,

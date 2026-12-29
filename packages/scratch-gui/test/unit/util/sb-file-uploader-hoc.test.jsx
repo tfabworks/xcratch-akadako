@@ -190,4 +190,72 @@ describe('SBFileUploaderHOC', () => {
                 'scratch-gui/project-state/START_LOADING_VM_FILE_UPLOAD');
         });
     });
+
+    describe('importing (merging) a project', () => {
+        let startImport;
+
+        const renderUploader = (props = {}) => {
+            const Component = ({onStartSelectingProjectImport}) => {
+                startImport = onStartSelectingProjectImport;
+                return <div />;
+            };
+            const WrappedComponent = SBFileUploaderHOC(Component);
+            render(
+                <IntlProvider
+                    locale="en"
+                    messages={{}}
+                >
+                    <WrappedComponent
+                        canSave
+                        isLoadingUpload={false}
+                        projectChanged
+                        store={store}
+                        vm={vm}
+                        {...props}
+                    />
+                </IntlProvider>
+            );
+        };
+
+        const chooseFile = () => {
+            const inputs = document.body.querySelectorAll('input[type="file"]');
+            const input = inputs[inputs.length - 1];
+            Object.defineProperty(input, 'files', {value: [new File(['sb3'], 'Merged.sb3')]});
+            input.dispatchEvent(new Event('change'));
+        };
+
+        test('calls vm.importProject without confirm, title change, or upload state transition', async () => {
+            vm.importProject = jest.fn(() => Promise.resolve());
+            vm.loadProject = jest.fn(() => Promise.resolve());
+            window.confirm = jest.fn(() => false);
+
+            renderUploader({loadingState: LoadingState.SHOWING_WITH_ID});
+            startImport();
+            chooseFile();
+
+            await new Promise(resolve => {
+                const check = () => {
+                    if (vm.importProject.mock.calls.length > 0 &&
+                        store.getActions().some(a => a.type === 'scratch-gui/modals/CLOSE_MODAL')) {
+                        resolve();
+                    } else {
+                        setTimeout(check, 10);
+                    }
+                };
+                check();
+            });
+
+            expect(window.confirm).not.toHaveBeenCalled();
+            expect(vm.importProject).toHaveBeenCalledTimes(1);
+            expect(vm.loadProject).not.toHaveBeenCalled();
+
+            const actionTypes = store.getActions().map(a => a.type);
+            expect(actionTypes).toContain('scratch-gui/modals/OPEN_MODAL');
+            expect(actionTypes).toContain('scratch-gui/modals/CLOSE_MODAL');
+            expect(actionTypes).not.toContain('scratch-gui/project-state/START_LOADING_VM_FILE_UPLOAD');
+            expect(actionTypes).not.toContain('scratch-gui/project-state/DONE_LOADING_VM_TO_SAVE');
+            expect(actionTypes).not.toContain('scratch-gui/project-state/DONE_LOADING_VM_WITHOUT_ID');
+            expect(actionTypes).not.toContain('scratch-gui/project-title/SET_PROJECT_TITLE');
+        });
+    });
 });
