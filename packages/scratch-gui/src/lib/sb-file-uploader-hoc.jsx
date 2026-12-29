@@ -50,6 +50,7 @@ const SBFileUploaderHOC = function (WrappedComponent) {
                 'createFileObjects',
                 'handleFinishedLoadingUpload',
                 'handleStartSelectingFileUpload',
+                'handleStartSelectingProjectImport',
                 'handleChange',
                 'onload',
                 'removeFileObjects'
@@ -71,6 +72,10 @@ const SBFileUploaderHOC = function (WrappedComponent) {
             this.createFileObjects(); // go to step 2
             // Set after createFileObjects, which resets it with the old objects
             this.asNewProject = !!(options && options.asNewProject);
+        }
+        handleStartSelectingProjectImport () {
+            this.createFileObjects();
+            this.isImportingProject = true;
         }
         // step 2: create a FileReader and an <input> element, and issue a
         // pseudo-click to it. That will open the file chooser dialog.
@@ -104,6 +109,12 @@ const SBFileUploaderHOC = function (WrappedComponent) {
             const thisFileInput = e.target;
             if (thisFileInput.files) { // Don't attempt to load if no file was selected
                 this.fileToUpload = thisFileInput.files[0];
+
+                if (this.isImportingProject) {
+                    this.props.closeFileMenu();
+                    this.fileReader.readAsArrayBuffer(this.fileToUpload);
+                    return;
+                }
 
                 // If user owns the project, or user has changed the project,
                 // we must confirm with the user that they really intend to
@@ -152,6 +163,19 @@ const SBFileUploaderHOC = function (WrappedComponent) {
         // file upload raw data is available in the reader
         onload () {
             if (this.fileReader) {
+                if (this.isImportingProject) {
+                    this.props.onLoadingStarted();
+                    this.props.vm.importProject(this.fileReader.result)
+                        .catch(error => {
+                            log.warn(error);
+                            alert(this.props.intl.formatMessage(messages.loadError)); // eslint-disable-line no-alert
+                        })
+                        .then(() => {
+                            this.props.onImportFinished();
+                            this.removeFileObjects();
+                        });
+                    return;
+                }
                 this.props.onLoadingStarted();
                 const filename = this.fileToUpload && this.fileToUpload.name;
                 let loadingSuccess = false;
@@ -187,6 +211,7 @@ const SBFileUploaderHOC = function (WrappedComponent) {
             this.fileReader = null;
             this.fileToUpload = null;
             this.asNewProject = false;
+            this.isImportingProject = false;
         }
         render () {
             const {
@@ -197,6 +222,7 @@ const SBFileUploaderHOC = function (WrappedComponent) {
                 isLoadingUpload,
                 isShowingWithoutId,
                 loadingState,
+                onImportFinished,
                 onLoadingFinished,
                 onLoadingStarted,
                 onSetProjectTitle,
@@ -213,6 +239,7 @@ const SBFileUploaderHOC = function (WrappedComponent) {
                 <React.Fragment>
                     <WrappedComponent
                         onStartSelectingFileUpload={this.handleStartSelectingFileUpload}
+                        onStartSelectingProjectImport={this.handleStartSelectingProjectImport}
                         {...componentProps}
                     />
                 </React.Fragment>
@@ -229,6 +256,7 @@ const SBFileUploaderHOC = function (WrappedComponent) {
         isLoadingUpload: PropTypes.bool,
         isShowingWithoutId: PropTypes.bool,
         loadingState: PropTypes.oneOf(LoadingStates),
+        onImportFinished: PropTypes.func,
         onLoadingFinished: PropTypes.func,
         onLoadingStarted: PropTypes.func,
         onSetProjectTitle: PropTypes.func,
@@ -236,6 +264,7 @@ const SBFileUploaderHOC = function (WrappedComponent) {
         requestProjectUpload: PropTypes.func,
         userOwnsProject: PropTypes.bool,
         vm: PropTypes.shape({
+            importProject: PropTypes.func,
             loadProject: PropTypes.func
         })
     };
@@ -262,6 +291,10 @@ const SBFileUploaderHOC = function (WrappedComponent) {
         // loading screen and file menu. A new project finishes as "showing
         // without id" (not saved over the current one), which
         // ProjectSaverHOC then creates in storage.
+        onImportFinished: () => {
+            dispatch(closeLoadingProject());
+            dispatch(closeFileMenu());
+        },
         onLoadingFinished: (loadingState, success, asNewProject) => {
             dispatch(onLoadedProject(loadingState, ownProps.canSave && !asNewProject, success));
             dispatch(closeLoadingProject());
