@@ -15,6 +15,7 @@ const MODAL_TIPS_LIBRARY = 'tipsLibrary';
 const MODAL_PROJECT_LIBRARY = 'projectLibrary';
 const MODAL_SAVE_VERSION = 'saveVersion';
 const MODAL_SHARE = 'xcratchStShare'; // xcratch-st
+const MODAL_START_SCREEN = 'startScreen';
 
 const initialState = {
     [MODAL_BACKDROP_LIBRARY]: false,
@@ -30,7 +31,8 @@ const initialState = {
     [MODAL_TIPS_LIBRARY]: false,
     [MODAL_PROJECT_LIBRARY]: false,
     [MODAL_SAVE_VERSION]: false,
-    [MODAL_SHARE]: false
+    [MODAL_SHARE]: false,
+    [MODAL_START_SCREEN]: false
 };
 
 const reducer = function (state, action) {
@@ -102,6 +104,9 @@ const openSaveVersionModal = function () {
 const openShareModal = function () {
     return openModal(MODAL_SHARE);
 };
+const openStartScreen = function () {
+    return openModal(MODAL_START_SCREEN);
+};
 const closeBackdropLibrary = function () {
     return closeModal(MODAL_BACKDROP_LIBRARY);
 };
@@ -144,6 +149,9 @@ const closeSaveVersionModal = function () {
 const closeShareModal = function () {
     return closeModal(MODAL_SHARE);
 };
+const closeStartScreen = function () {
+    return closeModal(MODAL_START_SCREEN);
+};
 export {
     reducer as default,
     initialState as modalsInitialState,
@@ -161,6 +169,7 @@ export {
     openProjectLibrary,
     openSaveVersionModal,
     openShareModal,
+    openStartScreen,
     closeBackdropLibrary,
     closeCostumeLibrary,
     closeDebugModal,
@@ -174,5 +183,6 @@ export {
     closeConnectionModal,
     closeProjectLibrary,
     closeSaveVersionModal,
-    closeShareModal
+    closeShareModal,
+    closeStartScreen
 };

@@ -2,6 +2,7 @@ import 'web-audio-test-api';
 
 import React from 'react';
 import configureStore from 'redux-mock-store';
+import {render} from '@testing-library/react';
 import {renderWithIntl} from '../../helpers/intl-helpers.jsx';
 import {LoadingState} from '../../../src/reducers/project-state';
 import VM from '@scratch/scratch-vm';
@@ -97,5 +98,164 @@ describe('SBFileUploaderHOC', () => {
             </IntlProvider>
         );
         expect(mockedCancelFileUpload).toHaveBeenCalled();
+    });
+
+    describe('loading as a new project (start screen)', () => {
+        let startSelecting;
+
+        // Renders with the real dispatch props (onLoadingFinished etc.), so
+        // the store records what the upload dispatches.
+        const renderUploader = (props = {}) => {
+            const Component = ({onStartSelectingFileUpload}) => {
+                startSelecting = onStartSelectingFileUpload;
+                return <div />;
+            };
+            const WrappedComponent = SBFileUploaderHOC(Component);
+            const element = extraProps => (
+                <IntlProvider
+                    locale="en"
+                    messages={{}}
+                >
+                    <WrappedComponent
+                        canSave
+                        isLoadingUpload={false}
+                        projectChanged={false}
+                        store={store}
+                        vm={vm}
+                        {...props}
+                        {...extraProps}
+                    />
+                </IntlProvider>
+            );
+            // Plain render: element() has its own IntlProvider, so rerendering
+            // keeps the same tree (and the uploader instance holding the file).
+            const {rerender} = render(element());
+            return {finishUpload: () => rerender(element({
+                isLoadingUpload: true,
+                loadingState: LoadingState.LOADING_VM_FILE_UPLOAD
+            }))};
+        };
+
+        const chooseFile = () => {
+            const inputs = document.body.querySelectorAll('input[type="file"]');
+            const input = inputs[inputs.length - 1];
+            Object.defineProperty(input, 'files', {value: [new File(['sb3'], 'Uploaded.sb3')]});
+            input.dispatchEvent(new Event('change'));
+        };
+
+        const finishedActionType = async () => {
+            await new Promise(resolve => {
+                const check = () => {
+                    const done = store.getActions().find(a => /DONE_LOADING_VM|RETURN_TO_SHOWING/.test(a.type));
+                    if (done) resolve(); else setTimeout(check, 10);
+                };
+                check();
+            });
+            return store.getActions().find(a => /DONE_LOADING_VM|RETURN_TO_SHOWING/.test(a.type)).type;
+        };
+
+        beforeEach(() => {
+            vm.loadProject = jest.fn(() => Promise.resolve());
+            window.confirm = jest.fn(() => true);
+        });
+
+        test('finishes without an id instead of saving over the current project', async () => {
+            const {finishUpload} = renderUploader({loadingState: LoadingState.SHOWING_WITH_ID});
+            startSelecting({asNewProject: true});
+            chooseFile();
+            expect(window.confirm).not.toHaveBeenCalled();
+            expect(store.getActions().map(a => a.type)).toEqual(expect.arrayContaining([
+                'scratch-gui/project-state/START_LOADING_VM_FILE_UPLOAD',
+                'scratch-gui/modals/CLOSE_MODAL'
+            ]));
+            finishUpload();
+            expect(await finishedActionType()).toBe('scratch-gui/project-state/DONE_LOADING_VM_WITHOUT_ID');
+        });
+
+        test('menu upload (click event) still saves into the current project', async () => {
+            const {finishUpload} = renderUploader({loadingState: LoadingState.SHOWING_WITH_ID});
+            startSelecting({type: 'click'});
+            chooseFile();
+            finishUpload();
+            expect(await finishedActionType()).toBe('scratch-gui/project-state/DONE_LOADING_VM_TO_SAVE');
+        });
+
+        test('asks before discarding unsaved changes', () => {
+            window.confirm = jest.fn(() => false);
+            renderUploader({loadingState: LoadingState.SHOWING_WITH_ID, projectChanged: true});
+            startSelecting({asNewProject: true});
+            chooseFile();
+            expect(window.confirm).toHaveBeenCalled();
+            expect(store.getActions().map(a => a.type)).not.toContain(
+                'scratch-gui/project-state/START_LOADING_VM_FILE_UPLOAD');
+        });
+    });
+
+    describe('importing (merging) a project', () => {
+        let startImport;
+
+        const renderUploader = (props = {}) => {
+            const Component = ({onStartSelectingProjectImport}) => {
+                startImport = onStartSelectingProjectImport;
+                return <div />;
+            };
+            const WrappedComponent = SBFileUploaderHOC(Component);
+            render(
+                <IntlProvider
+                    locale="en"
+                    messages={{}}
+                >
+                    <WrappedComponent
+                        canSave
+                        isLoadingUpload={false}
+                        projectChanged
+                        store={store}
+                        vm={vm}
+                        {...props}
+                    />
+                </IntlProvider>
+            );
+        };
+
+        const chooseFile = () => {
+            const inputs = document.body.querySelectorAll('input[type="file"]');
+            const input = inputs[inputs.length - 1];
+            Object.defineProperty(input, 'files', {value: [new File(['sb3'], 'Merged.sb3')]});
+            input.dispatchEvent(new Event('change'));
+        };
+
+        test('calls vm.importProject without confirm, title change, or upload state transition', async () => {
+            vm.importProject = jest.fn(() => Promise.resolve());
+            vm.loadProject = jest.fn(() => Promise.resolve());
+            window.confirm = jest.fn(() => false);
+
+            renderUploader({loadingState: LoadingState.SHOWING_WITH_ID});
+            startImport();
+            chooseFile();
+
+            await new Promise(resolve => {
+                const check = () => {
+                    if (vm.importProject.mock.calls.length > 0 &&
+                        store.getActions().some(a => a.type === 'scratch-gui/modals/CLOSE_MODAL')) {
+                        resolve();
+                    } else {
+                        setTimeout(check, 10);
+                    }
+                };
+                check();
+            });
+
+            expect(window.confirm).not.toHaveBeenCalled();
+            expect(vm.importProject).toHaveBeenCalledTimes(1);
+            expect(vm.loadProject).not.toHaveBeenCalled();
+
+            const actionTypes = store.getActions().map(a => a.type);
+            expect(actionTypes).toContain('scratch-gui/modals/OPEN_MODAL');
+            expect(actionTypes).toContain('scratch-gui/modals/CLOSE_MODAL');
+            expect(actionTypes).not.toContain('scratch-gui/project-state/START_LOADING_VM_FILE_UPLOAD');
+            expect(actionTypes).not.toContain('scratch-gui/project-state/DONE_LOADING_VM_TO_SAVE');
+            expect(actionTypes).not.toContain('scratch-gui/project-state/DONE_LOADING_VM_WITHOUT_ID');
+            expect(actionTypes).not.toContain('scratch-gui/project-title/SET_PROJECT_TITLE');
+        });
     });
 });

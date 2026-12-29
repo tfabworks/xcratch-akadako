@@ -569,6 +569,9 @@ const serialize = function (runtime, targetId) {
         const extensionInfo = runtime._blockInfo.find(info => info.id === id);
         if (extensionInfo){
             extensionURLs.push([id, extensionInfo.extensionURL]);
+        } else if (runtime.unloadedExtensionURLs && runtime.unloadedExtensionURLs.has(id)) {
+            // The extension failed to load: keep the URL from the loaded project.
+            extensionURLs.push([id, runtime.unloadedExtensionURLs.get(id)]);
         }
     });
 
@@ -1259,19 +1262,22 @@ const replaceUnsafeCharsInVariableIds = function (targets) {
  * @param  {Runtime} runtime - Runtime instance
  * @param {JSZip} zip - Sb3 file describing this project (to load assets from)
  * @param {boolean} isSingleSprite - If true treat as single sprite, else treat as whole project
+ * @param {boolean} [optSkipMonitors] - If true, skip applying monitors and runtime.origin
  * @returns {Promise.<ImportedProject>} Promise that resolves to the list of targets after the project is deserialized
  */
-const deserialize = function (json, runtime, zip, isSingleSprite) {
+const deserialize = function (json, runtime, zip, isSingleSprite, optSkipMonitors = false) {
     const extensions = {
         extensionIDs: new Set(),
         extensionURLs: new Map(json.extensionURLs)
     };
 
-    // Store the origin field (e.g. project originated at CSFirst) so that we can save it again.
-    if (json.meta && json.meta.origin) {
-        runtime.origin = json.meta.origin;
-    } else {
-        runtime.origin = null;
+    if (!optSkipMonitors) {
+        // Store the origin field (e.g. project originated at CSFirst) so that we can save it again.
+        if (json.meta && json.meta.origin) {
+            runtime.origin = json.meta.origin;
+        } else {
+            runtime.origin = null;
+        }
     }
 
     // First keep track of the current target order in the json,
@@ -1311,12 +1317,15 @@ const deserialize = function (json, runtime, zip, isSingleSprite) {
             }))
         .then(targets => replaceUnsafeCharsInVariableIds(targets))
         .then(targets => {
-            monitorObjects.map(monitorDesc => deserializeMonitor(monitorDesc, runtime, targets, extensions));
+            if (!optSkipMonitors) {
+                monitorObjects.map(monitorDesc => deserializeMonitor(monitorDesc, runtime, targets, extensions));
+            }
             return targets;
         })
         .then(targets => ({
             targets,
-            extensions
+            extensions,
+            monitors: monitorObjects
         }));
 };
 
@@ -1324,6 +1333,7 @@ module.exports = {
     serialize: serialize,
     deserialize: deserialize,
     deserializeBlocks: deserializeBlocks,
+    deserializeMonitor: deserializeMonitor,
     serializeBlocks: serializeBlocks,
     getExtensionIdForOpcode: getExtensionIdForOpcode
 };

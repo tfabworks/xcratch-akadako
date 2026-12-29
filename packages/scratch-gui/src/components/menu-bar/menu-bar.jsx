@@ -36,9 +36,11 @@ import {
     openDebugModal,
     openProjectLibrary,
     openSaveVersionModal,
-    openShareModal
+    openShareModal,
+    openStartScreen
 } from '../../reducers/modals';
 import {setPlayer} from '../../reducers/mode';
+import {setProjectChanged} from '../../reducers/project-changed';
 import {
     isTimeTravel220022BC,
     isTimeTravel1920,
@@ -195,11 +197,13 @@ class MenuBar extends React.Component {
         bindAll(this, [
             'handleClickNew',
             'handleClickOpenProjectLibrary',
+            'handleClickOpenStartScreen',
             'handleClickRemix',
             'handleClickSave',
             'handleClickSaveAsCopy',
             'handleClickSaveVersion',
             'handleClickSeeCommunity',
+            'handleTitleChanged',
             'handleClickShare',
             'handleSetMode',
             'handleKeyPress',
@@ -233,6 +237,14 @@ class MenuBar extends React.Component {
         this.props.onOpenProjectLibrary();
         this.props.onRequestCloseFile();
     }
+    handleClickOpenStartScreen () {
+        // Save first so the list shows the latest state of this project
+        if (this.props.canSave && this.props.projectChanged && this.props.isShowingWithId) {
+            this.props.onClickSave();
+        }
+        this.props.onOpenStartScreen();
+        this.props.onRequestCloseFile();
+    }
     handleClickRemix () {
         this.props.onClickRemix();
         this.props.onRequestCloseFile();
@@ -240,6 +252,16 @@ class MenuBar extends React.Component {
     handleClickSave () {
         this.props.onClickSave();
         this.props.onRequestCloseFile();
+    }
+    handleTitleChanged () {
+        // A title-only rename never marks the project changed, so without this it
+        // would not reach the server until some other edit or a manual save.
+        // Mark it changed (so a save that is skipped or fails gets retried by the
+        // auto-save logic) and save right away.
+        if (this.props.canSave) {
+            this.props.onProjectChanged();
+            this.props.autoUpdateProject();
+        }
     }
     handleClickSaveVersion () {
         this.props.onOpenSaveVersionModal();
@@ -431,6 +453,31 @@ class MenuBar extends React.Component {
                 id="gui.menuBar.new"
             />
         );
+        const importProjectItem = (
+            <MenuItem
+                onClick={this.props.onStartSelectingProjectImport}
+            >
+                <FormattedMessage
+                    defaultMessage="Merge file"
+                    description="Menu bar item for importing and merging another project into the current project" // eslint-disable-line max-len
+                    id="xcratch.menuBar.importProject"
+                />
+            </MenuItem>
+        );
+        const saveToComputerItem = (
+            <SB3Downloader>{(className, downloadProjectCallback) => (
+                <MenuItem
+                    className={className}
+                    onClick={this.getSaveToComputerHandler(downloadProjectCallback)}
+                >
+                    <FormattedMessage
+                        defaultMessage="Save to your computer"
+                        description="Menu bar item for downloading a project to your computer" // eslint-disable-line max-len
+                        id="gui.menuBar.downloadToComputer"
+                    />
+                </MenuItem>
+            )}</SB3Downloader>
+        );
         const remixButton = (
             <Button
                 className={classNames(
@@ -461,15 +508,18 @@ class MenuBar extends React.Component {
                 <div className={styles.mainMenu}>
                     <div className={styles.fileGroup}>
                         <div className={classNames(styles.menuBarItem)}>
+                            {/* With the project list, the logo goes back to the start screen */}
                             <img
                                 id="logo_img"
                                 alt="Scratch"
                                 className={classNames(styles.scratchLogo, {
-                                    [styles.clickable]: typeof this.props.onClickLogo !== 'undefined'
+                                    [styles.clickable]: this.props.hasProjectList ||
+                                        typeof this.props.onClickLogo !== 'undefined'
                                 })}
                                 draggable={false}
                                 src={getScratchLogo(this.props.platform)}
-                                onClick={this.props.onClickLogo}
+                                onClick={this.props.hasProjectList ?
+                                    this.handleClickOpenStartScreen : this.props.onClickLogo}
                             />
                         </div>
                         {(this.props.canChangeColorMode || this.props.canChangeLanguage || this.props.canChangeTheme) &&
@@ -505,13 +555,28 @@ class MenuBar extends React.Component {
                                     place={this.props.isRtl ? 'left' : 'right'}
                                     onRequestClose={this.props.onRequestCloseFile}
                                 >
+                                    {/* With the project list (start screen), opening and creating projects
+                                      * happens there, so this menu only goes back to it and saves.
+                                      * Workshop mode has no project list and keeps the full menu. */}
                                     <MenuSection>
-                                        <MenuItem
-                                            isRtl={this.props.isRtl}
-                                            onClick={this.handleClickNew}
-                                        >
-                                            {newProjectMessage}
-                                        </MenuItem>
+                                        {this.props.hasProjectList ? (
+                                            <MenuItem
+                                                onClick={this.handleClickOpenStartScreen}
+                                            >
+                                                <FormattedMessage
+                                                    defaultMessage="Go to the start screen"
+                                                    description="Menu bar item for going back to the start screen listing the projects saved in the browser" // eslint-disable-line max-len
+                                                    id="xcratch.menuBar.openStartScreen"
+                                                />
+                                            </MenuItem>
+                                        ) : (
+                                            <MenuItem
+                                                isRtl={this.props.isRtl}
+                                                onClick={this.handleClickNew}
+                                            >
+                                                {newProjectMessage}
+                                            </MenuItem>
+                                        )}
                                     </MenuSection>
                                     {(this.props.canSave || this.props.canCreateCopy || this.props.canRemix ||
                                         this.props.canSaveProjectVersion) && (
@@ -542,43 +607,29 @@ class MenuBar extends React.Component {
                                             )}
                                         </MenuSection>
                                     )}
-                                    <MenuSection>
-                                        {this.props.canOpenProjectLibrary && (
-                                            <MenuItem
-                                                onClick={this.handleClickOpenProjectLibrary}
-                                            >
-                                                {this.props.hasProjectList ? (
-                                                    <FormattedMessage
-                                                        defaultMessage="Open from project list"
-                                                        description="Menu bar item for opening the list of projects saved in the browser" // eslint-disable-line max-len
-                                                        id="xcratch.menuBar.openProjectLibrary"
-                                                    />
-                                                ) : (
+                                    {!this.props.hasProjectList && (
+                                        <MenuSection>
+                                            {this.props.canOpenProjectLibrary && (
+                                                <MenuItem
+                                                    onClick={this.handleClickOpenProjectLibrary}
+                                                >
                                                     <FormattedMessage
                                                         defaultMessage="View history"
                                                         description="Menu bar item for opening the version history of the current project (workshop mode, no project list)" // eslint-disable-line max-len
                                                         id="xcratch.menuBar.openProjectHistory"
                                                     />
-                                                )}
-                                            </MenuItem>
-                                        )}
-                                        <MenuItem
-                                            onClick={this.props.onStartSelectingFileUpload}
-                                        >
-                                            {this.props.intl.formatMessage(sharedMessages.loadFromComputerTitle)}
-                                        </MenuItem>
-                                        <SB3Downloader>{(className, downloadProjectCallback) => (
+                                                </MenuItem>
+                                            )}
                                             <MenuItem
-                                                className={className}
-                                                onClick={this.getSaveToComputerHandler(downloadProjectCallback)}
+                                                onClick={this.props.onStartSelectingFileUpload}
                                             >
-                                                <FormattedMessage
-                                                    defaultMessage="Save to your computer"
-                                                    description="Menu bar item for downloading a project to your computer" // eslint-disable-line max-len
-                                                    id="gui.menuBar.downloadToComputer"
-                                                />
+                                                {this.props.intl.formatMessage(sharedMessages.loadFromComputerTitle)}
                                             </MenuItem>
-                                        )}</SB3Downloader>
+                                        </MenuSection>
+                                    )}
+                                    <MenuSection>
+                                        {saveToComputerItem}
+                                        {importProjectItem}
                                     </MenuSection>
                                 </MenuBarMenu>
                             </div>
@@ -690,6 +741,7 @@ class MenuBar extends React.Component {
                             >
                                 <ProjectTitleInput
                                     className={classNames(styles.titleFieldGrowable)}
+                                    onTitleChanged={this.handleTitleChanged}
                                 />
                             </MenuBarItemTooltip>
                         </div>
@@ -986,6 +1038,7 @@ MenuBar.propTypes = {
     isRtl: PropTypes.bool,
     isShared: PropTypes.bool,
     isShowingProject: PropTypes.bool,
+    isShowingWithId: PropTypes.bool,
     isTotallyNormal: PropTypes.bool,
     isUpdating: PropTypes.bool,
     locale: PropTypes.string.isRequired,
@@ -1012,6 +1065,7 @@ MenuBar.propTypes = {
     onClickEdit: PropTypes.func,
     onClickFile: PropTypes.func,
     onOpenProjectLibrary: PropTypes.func,
+    onOpenStartScreen: PropTypes.func,
     onOpenSaveVersionModal: PropTypes.func,
     onClickLogin: PropTypes.func,
     onClickLogo: PropTypes.func,
@@ -1020,6 +1074,7 @@ MenuBar.propTypes = {
     onClickRemix: PropTypes.func,
     onClickSave: PropTypes.func,
     onClickSaveAsCopy: PropTypes.func,
+    onProjectChanged: PropTypes.func,
     onClickSettings: PropTypes.func,
     onLogOut: PropTypes.func,
     onOpenRegistration: PropTypes.func,
@@ -1039,8 +1094,10 @@ MenuBar.propTypes = {
     onShare: PropTypes.func,
     onClickShare: PropTypes.func, // xcratch-st
     onStartSelectingFileUpload: PropTypes.func,
+    onStartSelectingProjectImport: PropTypes.func,
     // onToggleLoginOpen: PropTypes.func,
     platform: PropTypes.oneOf(Object.keys(PLATFORM)),
+    projectChanged: PropTypes.bool,
     projectTitle: PropTypes.string,
     renderLogin: PropTypes.func,
     settingsMenuOpen: PropTypes.bool,
@@ -1075,6 +1132,7 @@ const mapStateToProps = (state, ownProps) => {
             typeof state.scratchGui.config?.storage?.saveVersionWithMeta === 'function' &&
             getIsShowingWithId(loadingState),
         hasProjectList: typeof state.scratchGui.config?.storage?.listProjects === 'function',
+        isShowingWithId: getIsShowingWithId(loadingState),
         currentLocale: state.locales.locale,
         fileMenuOpen: fileMenuOpen(state),
         editMenuOpen: editMenuOpen(state),
@@ -1084,6 +1142,7 @@ const mapStateToProps = (state, ownProps) => {
         locale: state.locales.locale,
         loginMenuOpen: loginMenuOpen(state),
         modeMenuOpen: modeMenuOpen(state),
+        projectChanged: state.scratchGui.projectChanged,
         projectTitle: state.scratchGui.projectTitle,
         settingsMenuOpen: settingsMenuOpen(state),
         username: ownProps.username ?? (user ? user.username : null),
@@ -1139,11 +1198,13 @@ const mapDispatchToProps = (dispatch, ownProps) => ({
     onRequestCloseSettings: () => dispatch(closeSettingsMenu()),
     onClickNew: needSave => dispatch(requestNewProject(needSave)),
     onOpenProjectLibrary: () => dispatch(openProjectLibrary()),
+    onOpenStartScreen: () => dispatch(openStartScreen()),
     onOpenSaveVersionModal: () => dispatch(openSaveVersionModal()),
     onClickShare: () => dispatch(openShareModal()), // xcratch-st
     onClickRemix: () => dispatch(remixProject()),
     onClickSave: () => dispatch(manualUpdateProject()),
     onClickSaveAsCopy: () => dispatch(saveProjectAsCopy()),
+    onProjectChanged: () => dispatch(setProjectChanged()),
     onSeeCommunity: ownProps.onSeeCommunity ?? (() => dispatch(setPlayer(true))),
     onSetTimeTravelMode: mode => dispatch(setTimeTravel(mode))
 });

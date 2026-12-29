@@ -7,7 +7,6 @@ import HashParserHOC from '../lib/hash-parser-hoc.jsx';
 import LocalProjectHOC from '../lib/local-project-hoc.jsx';
 import {
     LocalProjectStorage,
-    getLastLocalProjectId,
     setLastLocalProjectId,
     clearLastLocalProjectId,
     isLocalProjectId,
@@ -18,10 +17,8 @@ import log from '../lib/log.js';
 import {getBpaFromUrl} from '../lib/xcratch-st-bpa';
 import {PLATFORM} from '../lib/platform.js';
 
-// xcratch-st: ロゴクリックでサイトのルートに戻り、新規プロジェクト状態にする。
-// URL には #<id> も ?bpa= も付けない。prepareInitialProject が前回の
-// プロジェクトを自動再開しないよう、最後に開いた ID も消しておく
-// （離脱を取り消した場合でも次の保存時に ID は再設定される）。
+// xcratch-st: ロゴクリックでサイトのルートに戻る。URL には #<id> も ?bpa= も付けない。
+// 最後に開いた ID も消しておく（次の保存時に再設定される）。
 const onClickLogo = () => {
     clearLastLocalProjectId();
     window.location.href = '/';
@@ -70,26 +67,24 @@ const restoreBpaFromProject = async id => {
  * Decide which project to open before mounting:
  * - keep a `#https://...` or existing local `#<id>` hash as-is
  * - clear a hash pointing at a deleted local project (avoids the error page)
- * - with no hash, resume the last opened local project if it still exists
+ * Resolves to whether the start screen (list of projects saved in the
+ * browser) should be shown, i.e. no project is named by the hash or by
+ * `?project=`.
+ * @returns {Promise<boolean>} true to show the start screen
  */
 const prepareInitialProject = async () => {
     const hashValue = decodeURIComponent(window.location.hash.substr(1));
-    if (/^(http|https):\/\//.test(hashValue)) return;
+    if (/^(http|https):\/\//.test(hashValue)) return false;
     const hashMatch = window.location.hash.match(/#(\d+)/);
     if (hashMatch) {
-        const exists = await localProjectExists(hashMatch[1]);
-        if (!exists) {
-            history.replaceState(null, '', window.location.pathname + window.location.search);
-            return;
+        if (await localProjectExists(hashMatch[1])) {
+            // xcratch-st: URL に bpa が無ければ、保存された bpa を補う
+            await restoreBpaFromProject(hashMatch[1]);
+            return false;
         }
-        await restoreBpaFromProject(hashMatch[1]);
-        return;
+        history.replaceState(null, '', window.location.pathname + window.location.search);
     }
-    const lastId = getLastLocalProjectId();
-    if (lastId && await localProjectExists(lastId)) {
-        history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${lastId}`);
-        await restoreBpaFromProject(lastId);
-    }
+    return !new URLSearchParams(window.location.search).has('project');
 };
 
 
@@ -149,8 +144,11 @@ export default appTarget => {
     );
 
     prepareInitialProject()
-        .catch(err => log.error(err))
-        .then(() => root.render(
+        .catch(err => {
+            log.error(err);
+            return false;
+        })
+        .then(showStartScreen => root.render(
             <WrappedGui
                 canEditTitle
                 canSave
@@ -161,6 +159,7 @@ export default appTarget => {
                 autoSaveIntervalSecs={60}
                 backpackHost={backpackHost}
                 onClickLogo={onClickLogo}
+                showStartScreen={showStartScreen}
                 onUpdateProjectId={updateProjectIdInHash}
             />
         ));

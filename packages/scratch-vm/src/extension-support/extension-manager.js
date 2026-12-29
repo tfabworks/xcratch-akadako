@@ -28,6 +28,29 @@ const builtinExtensions = {
 };
 
 /**
+ * Timeout for each attempt to load an extension from URL [ms].
+ * A module which imports from a blocked host (e.g. a CDN behind a school firewall) may never settle,
+ * and it must not keep the project from being loaded.
+ */
+const EXTENSION_LOAD_TIMEOUT = 30000;
+
+/**
+ * Reject when the promise does not settle within the timeout.
+ * @param {Promise} promise - promise to wait for
+ * @param {number} timeout - timeout [ms]
+ * @param {string} label - label for the error message
+ * @returns {Promise} promise which settles with the given one or rejects on timeout
+ */
+const withTimeout = (promise, timeout, label) => {
+    let timeoutId;
+    const timer = new Promise((resolve, reject) => {
+        timeoutId = setTimeout(() => reject(new Error(`Timed out after ${timeout} ms: ${label}`)), timeout);
+    });
+    return Promise.race([promise, timer])
+        .finally(() => clearTimeout(timeoutId));
+};
+
+/**
  * @typedef {object} ArgumentInfo - Information about an extension block argument
  * @property {ArgumentType} type - the type of value this argument can take
  * @property {*|undefined} default - the default value of this argument (default: blank)
@@ -100,10 +123,89 @@ class ExtensionManager {
         });
 
         /**
-         * The list of preloaded extension classes.
-         * @type {Map.<string,object>}
+         * Preloaded extensions listed in the preload manifest (see `setPreloadManifest`).
+         * @type {Array.<PreloadedExtensionRecord>}
          */
-        this.preloadedExtensions = new Map();
+        this._preloadRecords = [];
+
+        /**
+         * Settles when the preload manifest is ready. Loading an extension waits for it.
+         * @type {Promise}
+         */
+        this._preloadReady = Promise.resolve();
+    }
+
+    /**
+     * @typedef {object} PreloadedExtensionRecord
+     * @property {string} url - URL of the extension module listed in the preload rules.
+     * @property {string} extensionURL - URL of the module which contains the blockClass, which is saved in projects.
+     * @property {string} entryURL - absolute URL of the mirror of `url`.
+     * @property {string} moduleURL - absolute URL of the mirror of `extensionURL`.
+     * @property {number} [originTimeout] - timeout for loading from the original URL before the mirror [ms].
+     * @property {Array.<string>} [aliases] - other URLs which refer the extension.
+     * @property {boolean} [mirrorFirst] - xcratch-st: load the mirror before the original URL.
+     */
+
+    /**
+     * Set the preloaded extensions. Loading an extension from URL waits until the promise settles,
+     * and loads the mirror when the original URL of a preloaded extension could not be loaded.
+     * @param {Promise.<Array.<PreloadedExtensionRecord>>|Array.<PreloadedExtensionRecord>} records - preloaded
+     * extensions, or a promise for them.
+     * @returns {Promise} resolves when the records are set (never rejects).
+     */
+    setPreloadManifest (records) {
+        this._preloadReady = Promise.resolve(records)
+            .then(resolved => {
+                this._preloadRecords = Array.isArray(resolved) ? resolved : [];
+            })
+            .catch(error => {
+                log.warn(`Failed to set preloaded extensions: ${error}`);
+                this._preloadRecords = [];
+            });
+        return this._preloadReady;
+    }
+
+    /**
+     * Find the preloaded extension for the URL.
+     * @param {string} extensionURL - URL of the extension.
+     * @returns {?PreloadedExtensionRecord} the preloaded extension, or null if not found.
+     */
+    findPreloadedExtension (extensionURL) {
+        return this._preloadRecords.find(record =>
+            record.url === extensionURL ||
+            record.extensionURL === extensionURL ||
+            (Array.isArray(record.aliases) && record.aliases.includes(extensionURL))
+        ) || null;
+    }
+
+    /**
+     * Load the mirror of a preloaded extension. The extension keeps the original URL as its URL,
+     * so that projects saved with it can be loaded from the original URL elsewhere.
+     * @param {PreloadedExtensionRecord} record - preloaded extension.
+     * @returns {Promise.<{entry: object, blockClass: BlockClass}>} entry and block class of the extension.
+     */
+    fetchMirroredExtension (record) {
+        let loading;
+        if (!record.moduleURL || record.moduleURL === record.entryURL) {
+            // Integrated module (or entry with relative blockClassURL, which resolves in the mirror).
+            loading = this.fetchExtension(record.entryURL);
+        } else {
+            // Entry-only module: the blockClass is in the mirror of the module of the declared extensionURL.
+            loading = Promise.all([
+                import(/* webpackIgnore: true */ record.entryURL),
+                this.fetchBlockClass(record.moduleURL)
+            ]).then(([entryModule, blockClass]) => {
+                if (!entryModule.entry) {
+                    throw new Error(`Entry not found in module for ${record.entryURL}`);
+                }
+                return {entry: entryModule.entry, blockClass: blockClass};
+            });
+        }
+        return loading.then(({entry, blockClass}) => {
+            entry.extensionURL = record.extensionURL;
+            blockClass.extensionURL = record.extensionURL;
+            return {entry, blockClass};
+        });
     }
 
     /**
@@ -144,18 +246,27 @@ class ExtensionManager {
     /**
      * Load a TurboWarp-compatible extension (calls Scratch.extensions.register()) via a script tag.
      * @param {string} extensionURL - URL for the extension script.
+     * @param {number} timeout - time to wait for the extension to register [ms].
      * @returns {Promise<{entry: object, blockClass: Function}>}
      */
-    fetchExtensionTurboWarp (extensionURL) {
+    fetchExtensionTurboWarp (extensionURL, timeout = EXTENSION_LOAD_TIMEOUT) {
         const vm = this.vm || this.runtime;
         return new Promise((resolve, reject) => {
             const previousScratch = window.Scratch;
+            const script = document.createElement('script');
+            let timeoutId = null;
             let settled = false;
             const settle = fn => (...args) => {
                 if (settled) return;
                 settled = true;
+                clearTimeout(timeoutId);
                 window.Scratch = previousScratch;
                 fn(...args);
+            };
+            const fail = error => {
+                if (settled) return;
+                script.remove();
+                settle(reject)(error);
             };
 
             // Build the Scratch global following TurboWarp's unsandboxed extension API.
@@ -171,7 +282,7 @@ class ExtensionManager {
                     register: instance => {
                         const info = instance.getInfo();
                         if (!info || !info.id) {
-                            settle(reject)(new Error('Extension getInfo() returned invalid data'));
+                            fail(new Error('Extension getInfo() returned invalid data'));
                             return;
                         }
                         const entry = {
@@ -219,13 +330,49 @@ class ExtensionManager {
 
             window.Scratch = Scratch;
 
-            const script = document.createElement('script');
             script.src = extensionURL;
             script.onerror = () => {
-                settle(reject)(new Error(`Failed to load script: ${extensionURL}`));
+                fail(new Error(`Failed to load script: ${extensionURL}`));
             };
+            // TurboWarp extensions register while the script runs. A script which ran without registering,
+            // e.g. an ES module failed to be evaluated as a classic script, would never settle.
+            script.onload = () => {
+                fail(new Error(`Extension did not register: ${extensionURL}`));
+            };
+            timeoutId = setTimeout(() => {
+                fail(new Error(`Timed out after ${timeout} ms: ${extensionURL}`));
+            }, timeout);
             document.body.appendChild(script);
         });
+    }
+
+    /**
+     * Resolve a module URL which may be relative against the base URL.
+     * @param {string} url - absolute URL or path relative to baseURL.
+     * @param {string} baseURL - URL to resolve a relative path against.
+     * @returns {string} absolute URL.
+     */
+    resolveModuleURL (url, baseURL) {
+        if (url.match(/^https?:\/\//)) {
+            return url;
+        }
+        const base = new URL(baseURL, window.location.href);
+        return new URL(url, base).href;
+    }
+
+    /**
+     * Import the module which exports the block class.
+     * @param {string} blockClassURL - absolute URL for module of the block class.
+     * @returns {Promise<BlockClass>} block class exported by the module.
+     */
+    fetchBlockClass (blockClassURL) {
+        return import(/* webpackIgnore: true */ blockClassURL)
+            .then(blockModule => {
+                if (!blockModule.blockClass) {
+                    throw new Error(`blockClass not found in module for ${blockClassURL}`);
+                }
+                return blockModule.blockClass;
+            });
     }
 
     /**
@@ -240,35 +387,43 @@ class ExtensionManager {
                     throw new Error(`Entry not found in module for ${extensionURL}`);
                 }
                 const entry = module.entry;
+                // extensionURL declared in the entry: for an entry-only module it points to the module
+                // which contains the blockClass. Keep it before overwriting with the loaded URL.
+                const declaredURL = entry.extensionURL;
                 entry.extensionURL = extensionURL;
-                
+
                 // If entry has blockClassURL, import blockClass from that URL
                 if (entry.blockClassURL) {
-                    // If blockClassURL is relative, resolve it against extensionURL
-                    let blockClassURL = entry.blockClassURL;
-                    if (!blockClassURL.match(/^https?:\/\//)) {
-                        // Relative path - resolve against extensionURL
-                        const baseURL = new URL(extensionURL, window.location.href);
-                        blockClassURL = new URL(blockClassURL, baseURL).href;
-                    }
-                    return import(/* webpackIgnore: true */ blockClassURL)
-                        .then(blockModule => {
-                            if (!blockModule.blockClass) {
-                                throw new Error(`blockClass not found in module for ${blockClassURL}`);
-                            }
-                            const blockClass = blockModule.blockClass;
+                    const blockClassURL = this.resolveModuleURL(entry.blockClassURL, extensionURL);
+                    return this.fetchBlockClass(blockClassURL)
+                        .then(blockClass => {
                             blockClass.extensionURL = extensionURL;
                             return {entry: entry, blockClass: blockClass};
                         });
                 }
-                
+
                 // Otherwise, use blockClass from the same module (old format)
-                if (!module.blockClass) {
-                    throw new Error(`blockClass not found in module for ${extensionURL}`);
+                if (module.blockClass) {
+                    const blockClass = module.blockClass;
+                    blockClass.extensionURL = extensionURL;
+                    return {entry: entry, blockClass: blockClass};
                 }
-                const blockClass = module.blockClass;
-                blockClass.extensionURL = extensionURL;
-                return {entry: entry, blockClass: blockClass};
+
+                // Entry-only module: the declared extensionURL points to the module which contains the blockClass.
+                const blockClassURL = (typeof declaredURL === 'string' && declaredURL) ?
+                    this.resolveModuleURL(declaredURL, extensionURL) :
+                    null;
+                if (blockClassURL && blockClassURL !== extensionURL) {
+                    return this.fetchBlockClass(blockClassURL)
+                        .then(blockClass => {
+                            // Record the blockClass module URL as the module URL of the extension
+                            // so that the project can be re-loaded from it.
+                            entry.extensionURL = blockClassURL;
+                            blockClass.extensionURL = blockClassURL;
+                            return {entry: entry, blockClass: blockClass};
+                        });
+                }
+                throw new Error(`blockClass not found in module for ${extensionURL}`);
             });
     }
 
@@ -281,23 +436,8 @@ class ExtensionManager {
      * Instanceate new block object and register that in the runtime.
      * @param {object} entry - Entry object to register.
      * @param {Function} blockClass - Class of block object to register.
-     * @param {boolean} preload - Whether the extension is preloaded. Default is false.
      */
-    registerExtensionBlock (entry, blockClass, preload = false) {
-        if (preload) {
-            if (this.isExtensionLoaded(entry.extensionId)) {
-                // Do not preload the extension if it is already loaded.
-                return;
-            }
-            if (Array.from(this.preloadedExtensions.values())
-                .some(preloaded => preloaded.entry.extensionId === entry.extensionId)) {
-                // Do not preload the extension if it is already preloaded.
-                return;
-            }
-            entry.category = 'preloaded';
-            this.preloadedExtensions.set(entry.extensionURL, {entry: entry, blockClass: blockClass});
-            return;
-        }
+    registerExtensionBlock (entry, blockClass) {
         const extensionInstance = new blockClass(this.runtime);
         const extensionID = extensionInstance.getInfo().id;
         if (entry.extensionId !== extensionID) {
@@ -372,29 +512,47 @@ class ExtensionManager {
         }
 
         // To access the runtime even in outer extensions, it loaded by dynamic import() instead of extension-worker.
-        // Try xcratch format first, then TurboWarp format, then fall back to preloaded version.
-        return this.fetchExtension(extensionURL)
+        return this._preloadReady
+            .then(() => {
+                const record = this.findPreloadedExtension(extensionURL);
+                if (record) {
+                    return this._fetchPreloadedExtension(extensionURL, record);
+                }
+                // Try xcratch format first, then TurboWarp format.
+                return withTimeout(this.fetchExtension(extensionURL), EXTENSION_LOAD_TIMEOUT, extensionURL)
+                    .catch(() => this.fetchExtensionTurboWarp(extensionURL));
+            })
             .then(({entry, blockClass}) => {
                 this.registerExtensionBlock(entry, blockClass);
-            })
-            .catch(() => this.fetchExtensionTurboWarp(extensionURL)
-                .then(({entry, blockClass}) => {
-                    this.registerExtensionBlock(entry, blockClass);
-                })
-            )
-            .catch(error => {
-                // If the extension is preloaded, register it.
-                const preloadedExt = this.preloadedExtensions.get(extensionURL);
-                if (preloadedExt) {
-                    this.registerExtensionBlock(preloadedExt.entry, preloadedExt.blockClass);
-                    log.info(`Failed to load from URL, using preloaded extension: ${extensionURL}`);
-                } else {
-                    throw error;
-                }
             })
             .catch(error => {
                 log.error(`Failed to load extension: ${extensionURL}: ${error}`);
                 // Ignore error to continue loading lest of the project data.
+            });
+    }
+
+    /**
+     * Fetch a preloaded extension: try the original URL first, then the mirror.
+     * The preloaded extension is in xcratch format, so the TurboWarp format is not tried.
+     * @param {string} extensionURL - URL to load.
+     * @param {PreloadedExtensionRecord} record - preloaded extension for the URL.
+     * @returns {Promise.<{entry: object, blockClass: BlockClass}>} entry and block class of the extension.
+     */
+    _fetchPreloadedExtension (extensionURL, record) {
+        if (record.mirrorFirst) {
+            // xcratch-st: at schools the original host may be blocked by a web filter, and waiting for
+            // the timeout of every extension is too slow. Load the mirror first, then the original URL.
+            return withTimeout(this.fetchMirroredExtension(record), EXTENSION_LOAD_TIMEOUT, record.entryURL)
+                .catch(error => {
+                    log.info(`Failed to load the preloaded extension, using the URL: ${extensionURL}: ${error}`);
+                    return withTimeout(this.fetchExtension(extensionURL), EXTENSION_LOAD_TIMEOUT, extensionURL);
+                });
+        }
+        const originTimeout = record.originTimeout > 0 ? record.originTimeout : EXTENSION_LOAD_TIMEOUT;
+        return withTimeout(this.fetchExtension(extensionURL), originTimeout, extensionURL)
+            .catch(error => {
+                log.info(`Failed to load from URL, using preloaded extension: ${extensionURL}: ${error}`);
+                return withTimeout(this.fetchMirroredExtension(record), EXTENSION_LOAD_TIMEOUT, record.entryURL);
             });
     }
 

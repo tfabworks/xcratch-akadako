@@ -123,6 +123,7 @@ const GUIComponent = props => {
         onRequestCloseBackdropLibrary,
         onRequestCloseCostumeLibrary,
         onRequestCloseProjectLibrary,
+        onRequestCloseStartScreen,
         projectLibraryVisible,
         // onRequestCloseDebugModal,
         onRequestCloseTelemetryModal,
@@ -130,6 +131,7 @@ const GUIComponent = props => {
         onShare,
         onShowPrivacyPolicy,
         onStartSelectingFileUpload,
+        onStartSelectingProjectImport,
         onTelemetryModalCancel,
         onTelemetryModalOptIn,
         onTelemetryModalOptOut,
@@ -140,6 +142,7 @@ const GUIComponent = props => {
         showNewFeatureCallouts,
         soundsTabVisible,
         stageSizeMode,
+        startScreenVisible,
         targetIsStage,
         telemetryModalVisible,
         colorMode,
@@ -298,6 +301,14 @@ const GUIComponent = props => {
                 {saveVersionModalVisible ? (
                     <SaveVersionModal />
                 ) : null}
+                {startScreenVisible ? (
+                    <ProjectLibrary
+                        canSave={canSave}
+                        variant="start"
+                        onRequestClose={onRequestCloseStartScreen}
+                        onStartSelectingFileUpload={onStartSelectingFileUpload}
+                    />
+                ) : null}
                 {!menuBarHidden && <MenuBar
                     ariaRole="banner"
                     ariaLabel="Menu topbar"
@@ -334,6 +345,7 @@ const GUIComponent = props => {
                     onSeeCommunity={onSeeCommunity}
                     onShare={onShare}
                     onStartSelectingFileUpload={onStartSelectingFileUpload}
+                    onStartSelectingProjectImport={onStartSelectingProjectImport}
                     onToggleLoginOpen={onToggleLoginOpen}
                     userOwnsProject={userOwnsProject}
                     username={username}
@@ -572,11 +584,13 @@ GUIComponent.propTypes = {
     onRequestCloseCostumeLibrary: PropTypes.func,
     onRequestCloseDebugModal: PropTypes.func,
     onRequestCloseProjectLibrary: PropTypes.func,
+    onRequestCloseStartScreen: PropTypes.func,
     onRequestCloseTelemetryModal: PropTypes.func,
     onSeeCommunity: PropTypes.func,
     onShare: PropTypes.func,
     onShowPrivacyPolicy: PropTypes.func,
     onStartSelectingFileUpload: PropTypes.func,
+    onStartSelectingProjectImport: PropTypes.func,
     onTabSelect: PropTypes.func,
     onTelemetryModalCancel: PropTypes.func,
     onTelemetryModalOptIn: PropTypes.func,
@@ -585,6 +599,7 @@ GUIComponent.propTypes = {
     onUpdateProjectThumbnail: PropTypes.func,
     platform: PropTypes.oneOf(Object.keys(PLATFORM)),
     projectLibraryVisible: PropTypes.bool,
+    startScreenVisible: PropTypes.bool,
     renderLogin: PropTypes.func,
     saveVersionModalVisible: PropTypes.bool,
     shareModalVisible: PropTypes.bool,

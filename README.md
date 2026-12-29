@@ -4,7 +4,11 @@
 （公式 https://xcratch.github.io/editor/ のビルド元）をベースに、
 [tfabworks/xcratch-build](https://github.com/tfabworks/xcratch-build) の `1.patch` 相当の変更を適用したものです。
 
+このブランチ（`xcratch-st2`）は、本家の新しい版（スタート画面・実行時に読む先読み拡張・ファイルの合成など）を
+取りこんだ、現行 `xcratch` ブランチの置き換え候補です。現行と並べて https://xcratch.699.jp/st2/ で公開します。
+
 公開 URL:
+- https://xcratch.699.jp/st2/ （このブランチ。CloudFront 経由。設定は `scripts/setup-st2-path.sh`。配信元は https://xcratch-st.699.jp/st2/）
 - https://xcratch.699.jp/st/ （CloudFront 経由。設定は `scripts/setup-st-path.sh`）
 - https://xcratch-st.699.jp/ （GitHub Pages。上記の配信元）
 - https://tfabworks.github.io/xcratch-st/ （上記へリダイレクト）
@@ -21,9 +25,12 @@
 | `#<sb3 の URL>` | 指定したプロジェクトをロード（xcratch 標準機能） |
 
 `bpa` はブラウザー内保存（IndexedDB）のプロジェクトヘッダーにも保存され、
-プロジェクト一覧から開いたときや、前回のプロジェクトを自動で再開したときに URL へ復元されます
+スタート画面やプロジェクト一覧から開いたとき、`#<id>` の付いた URL を開いたときに URL へ復元されます
 （保存時点の URL の値をそのまま写すので、`bpa` 無しで保存すれば消えます）。
-書き出した .sb3 ファイルには含まれません。
+書き出した .sb3 ファイルには含まれません。ブラウザー内保存のバックアップ（ZIP）には含まれます。
+
+URL に `#` も `?project=` も無いときは、本家と同じスタート画面（ブラウザーに保存したプロジェクトの一覧）が
+最初に出ます（以前は、前回のプロジェクトを自動で再開していました）。
 
 例: `https://xcratch.699.jp/st/?bpa=2#https://699.jp/d/xcratch/xxxx.sb3`
 
@@ -34,13 +41,39 @@
 - `src/containers/project-library.jsx`, `src/playground/render-gui.jsx` — 開くときの `bpa` 復元
 - `src/reducers/stage-size.js` — `?ss=1`
 - `src/playground/index.ejs` — Google Analytics タグ
-- `scripts/preload-rules.json` — 公式サイトと同じ拡張機能プリロード設定（xcratch.github.io/scripts/preload-rules.json のコピー）
+- `src/lib/local-project-backup.ts` — バックアップへの `bpa` の書き出しと読みこみ
+- `scripts/preload-rules.json`, `scripts/preload-mirror.mjs`, `src/lib/preload-manifest.js`, `src/lib/preload-extensions.js`,
+  `packages/scratch-vm/src/extension-support/extension-manager.js` — 先読み拡張（下の節）
 - `static/favicon.ico` — 公式サイトの favicon
+
+## 先読み拡張
+
+拡張機能の一覧に最初から出す拡張は `packages/scratch-gui/scripts/preload-rules.json` に書きます。一覧に出る順は、このファイルの順です。
+
+- `approved` には、拡張の**元の URL**（`https://<owner>.github.io/<repo>/…`）を書きます。
+  ビルドのあとに `npm run preload` がここからファイルを取り、`build/preload/files/<ホスト>/<パス>` にコピー（ミラー）を置いて、
+  一覧 `build/preload/preload.json` を作ります。エディターは起動時にこの一覧を読みます（本家の方式）。
+- `publicURL` は、元の URL を「エディターが拡張の URL として扱うもの」に書き換える規則です。
+  `https://<owner>.github.io/<rest>` を `https://xcratch.699.jp/ext/?url=<owner>/<rest>` にしています。
+  プロジェクトに保存される URL と、コピーが読めなかったときに取りにいく先は、こちらになります
+  （github.io は学校のフィルタリングで止められることがあり、`/ext/` のプロキシは通るため。現行の `/st/` で保存したプロジェクトと同じ URL です）。
+  元の URL は別名（`aliases`）として一覧に入り、github.io の URL で保存されたプロジェクトもコピーから読みます。
+- 本家は「元の URL を先に試し、だめならコピー」の順ですが、ここでは**コピーを先に読みます**（`--mirror-first`、一覧の `mirrorFirst`）。
+  学校では元の URL が止められていて、拡張ごとに待たされるのを避けるためです。
+- CDN（jsdelivr など）から別のファイルを読みこむ拡張は入れません。
 
 ## デプロイ
 
-`xcratch` ブランチへ push すると GitHub Actions（`.github/workflows/deploy-pages.yml`）が
-公式サイトと同じ手順でビルドし、`packages/scratch-gui/build` を `gh-pages` ブランチへ配置します。
+`gh-pages` ブランチには 2 つのサイトが入ります。直下が `xcratch` ブランチ（`/st/`）、`st2/` がこのブランチ（`/st2/`）です。
+
+`xcratch-st2` ブランチへ push すると GitHub Actions（`.github/workflows/deploy-pages.yml`）がビルドし、
+先読み拡張のコピーを作り、いまの `gh-pages` の中身を引き継いだうえで `st2/` だけを差し替えます（約 10 分）。
+先読み拡張が 1 つでも取れなかったときは、公開せずに失敗します。
+
+`https://xcratch.699.jp/st2/` で見えるようにする CloudFront の設定は `bash scripts/setup-st2-path.sh`（1 回だけ）。
+
+**`xcratch` ブランチのワークフローも、`st2/` を引き継ぐ形にしておく必要があります。**
+そうしないと、`xcratch` ブランチを公開するたびに `st2/` が消えます（消えたら、このブランチのワークフローを実行し直せば戻ります）。
 
 ## 本家の更新を取り込む
 
@@ -54,9 +87,9 @@ git merge upstream/xcratch.github.io
 
 ```bash
 NODE_ENV=development npm ci
-npm run preload -w packages/scratch-gui
 npm run build            # 全パッケージをビルド（初回は必須）
-npm start -w packages/scratch-gui   # http://localhost:8601/
+npm run preload -w packages/scratch-gui   # 先読み拡張のコピーを build/preload に作る（ビルドのあと。build を作り直したらもう一度）
+python3 -m http.server 8601 -d packages/scratch-gui/build   # http://localhost:8601/
 ```
 
 ---

@@ -9,6 +9,7 @@ import AudioEngine from 'scratch-audio';
 import {setProjectUnchanged} from '../reducers/project-changed';
 import {
     LoadingStates,
+    defaultProjectId,
     getIsLoadingWithId,
     onLoadedProject,
     projectError
@@ -16,6 +17,7 @@ import {
 
 import extensionLibraryContent from '../lib/libraries/extensions/index.jsx';
 import preInstallExtensions from './libraries/extensions/preInstall/index.js';
+import {startPreloadExtensions} from './preload-extensions.js';
 
 /*
  * Higher Order Component to manage events emitted by the VM
@@ -30,6 +32,12 @@ const vmManagerHOC = function (WrappedComponent) {
                 'loadProject',
                 'loadExtensionsFromURL'
             ]);
+            // `?project=<URL>` is used only for the first project loaded
+            // after start-up, and only when no stored project was named by
+            // the hash. Later loads (opening a project saved in the browser,
+            // restoring a version, reloading with #<id>, File > New) must use
+            // the data ProjectFetcherHOC fetched for their id.
+            this.projectUrlConsumed = false;
         }
         componentDidMount () {
             if (!this.props.vm.initialized) {
@@ -41,6 +49,8 @@ const vmManagerHOC = function (WrappedComponent) {
                 // To load extension which is used in a project file.
                 this.props.vm.extensionManager.extensionLibraryContent = extensionLibraryContent;
                 preInstallExtensions(this.props.vm.extensionManager);
+                // Start before loading any extension, which waits for the preload manifest.
+                startPreloadExtensions(this.props.vm);
                 this.loadExtensionsFromURL();
             }
             if (!this.props.isPlayerOnly && !this.props.isStarted) {
@@ -76,7 +86,7 @@ const vmManagerHOC = function (WrappedComponent) {
                 this.props.vm.extensionManager.loadExtensionURL(url);
             });
         }
-        getProjectData () {
+        getProjectData (useProjectUrl) {
             const search = window.location.search.substr(1)
                 .split('&')
                 .reduce((acc, cur) => {
@@ -84,7 +94,7 @@ const vmManagerHOC = function (WrappedComponent) {
                     acc[keyAndValue[0]] = keyAndValue[1];
                     return acc;
                 }, {});
-            if (search.project) {
+            if (useProjectUrl && search.project) {
                 return fetch(decodeURIComponent(search.project))
                     .then(response => {
                         if (!response.ok) {
@@ -97,7 +107,10 @@ const vmManagerHOC = function (WrappedComponent) {
             return Promise.resolve(this.props.projectData);
         }
         loadProject () {
-            return this.getProjectData()
+            const useProjectUrl = !this.projectUrlConsumed &&
+                String(this.props.projectId) === defaultProjectId;
+            this.projectUrlConsumed = true;
+            return this.getProjectData(useProjectUrl)
                 .then(projectData => this.props.vm.loadProject(projectData))
                 .then(() => {
                     this.props.onLoadedProject(this.props.loadingState, this.props.canSave);

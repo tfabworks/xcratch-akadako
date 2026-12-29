@@ -425,3 +425,92 @@
 .diff-badge-sprites {
     background: #ff6680;
 }
+
+.list-container {
+    display: flex;
+    flex-direction: column;
+    height: calc(100% - $library-header-height);
+}
+
+.list-container .scroll-grid {
+    height: auto;
+    min-height: 0;
+}
+
+.list-toolbar {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    background: $ui-secondary;
+    border-bottom: 1px solid $ui-black-transparent;
+}
+
+.search-input,
+.sort-select {
+    padding: 0.375rem 0.5rem;
+    font-family: inherit;
+    font-size: 0.875rem;
+    color: $text-primary;
+    background: $ui-white;
+    border: 1px solid $ui-black-transparent;
+    border-radius: 0.25rem;
+}
+
+.search-input {
+    flex: 0 1 18rem;
+    min-width: 8rem;
+}
+
+.usage-summary {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: $text-primary-transparent;
+}
+
+.project-size {
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+    color: $text-primary-transparent;
+}
+
+.prune-button {
+    margin-left: auto;
+}
+
+.backup-buttons {
+    display: flex;
+    gap: 0.5rem;
+    margin-left: auto;
+}
+
+.usage-summary + .backup-buttons {
+    margin-left: 0;
+}
+
+.backup-buttons .disabled {
+    opacity: 0.5;
+    cursor: auto;
+    pointer-events: none;
+}
+
+.file-input {
+    display: none;
+}
+
+/* Inside the start screen the list flows with the page, which scrolls */
+.start-variant {
+    position: relative;
+}
+
+.start-variant .list-container,
+.start-variant .history-container {
+    height: auto;
+}
+
+.start-variant .scroll-grid {
+    overflow-y: visible;
+    min-height: 10rem;
+}
