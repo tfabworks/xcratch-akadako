@@ -42,6 +42,7 @@
   "scripts": {
     "prebuild": "node ./scripts/makePWAAssetsManifest.js",
     "preload": "node scripts/preload-mirror.mjs --rules scripts/preload-rules.json --out build/preload --mirror-first",
+    "check:site": "node scripts/check-site.mjs",
     "preload:mirror": "node scripts/preload-mirror.mjs",
     "build": "npm run clean && npm run build:dev && npm run build:dist && npm run build:dist-standalone",
     "build:dev": "BUILD_TYPE=dev webpack",

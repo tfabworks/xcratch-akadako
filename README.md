@@ -72,8 +72,30 @@ URL に `#` も `?project=` も無いときは、本家と同じスタート画�
 
 `https://xcratch.699.jp/st2/` で見えるようにする CloudFront の設定は `bash scripts/setup-st2-path.sh`（1 回だけ）。
 
-**`xcratch` ブランチのワークフローも、`st2/` を引き継ぐ形にしておく必要があります。**
-そうしないと、`xcratch` ブランチを公開するたびに `st2/` が消えます（消えたら、このブランチのワークフローを実行し直せば戻ります）。
+`xcratch` ブランチのワークフローも、`st2/` を引き継いでから置きます（2026-12-30 に対応）。
+どちらのワークフローでも、この引き継ぎの手順を消すと相手のサイトが消えます。
+
+旧エディター（`https://xcratch.699.jp/`）は `https://xcratch.699.jp/2026/` でも開けます（`bash scripts/setup-2026-path.sh`、1 回だけ）。
+CloudFront の関数が外れて `/st/` が 404 になったときは `bash scripts/setup-reattach-functions.sh` で付け直します。
+
+## 公開したあとの確認
+
+公開先をヘッドレスの Chromium で開いて、独自に足した部分が動いているかを確かめます（1〜2 分）。
+
+```bash
+npm run check:site -w packages/scratch-gui              # https://xcratch.699.jp/st2/
+npm run check:site -w packages/scratch-gui -- st        # https://xcratch.699.jp/st/
+npm run check:site -w packages/scratch-gui -- 2026      # https://xcratch.699.jp/2026/（旧エディター）
+npm run check:site -w packages/scratch-gui -- st2 --load all                      # 先読みの拡張を全部読みこむ
+npm run check:site -w packages/scratch-gui -- http://localhost:8601/ --profile new   # 手元のビルド
+```
+
+`/st2/` で見るもの: 配信元とファイルが同じか、スタート画面、「クラウド共有(β)」ボタン、先読みの拡張の件数と順番、
+拡張機能がコピーから読まれて `/ext/` や外部のホストに行かないこと、保存される URL の形、`bpa`、ロゴの行き先、エラーや 404 が無いこと。
+不合格があると終了コードが 1 になります。公開の直後は、キャッシュ（最大 10 分）で「配信元と同じ」が不合格になることがあります。
+
+確かめられないもの: AkaDako の実物、共有のアップロード、iPad・Scrub・Chromebook、学校のフィルタリング下。
+CI には入れていません（外部の拡張機能が一時的に取れないだけで公開が止まるのを避けるため）。
 
 ## 本家の更新を取り込む
 
