@@ -77,8 +77,15 @@ class GUI extends React.Component {
             if (findMyShareByProjectId(this.props.projectId)) {
                 this.props.onShowOwnShareAlert();
             }
-            // xcratch-st: shared projects carry their title in a sidecar JSON
-            if (isSharedProjectUrl(this.props.projectId)) {
+            // xcratch-st: `?title=...` names a project opened from a `#https://...` URL.
+            // It wins over the title a shared project carries in its sidecar JSON.
+            const titleFromUrl = /^https?:\/\//.test(String(this.props.projectId)) ?
+                (new URLSearchParams(window.location.search).get('title') || '').trim().slice(0, 100) :
+                '';
+            if (titleFromUrl) {
+                this.props.onSetProjectTitle(titleFromUrl);
+            } else if (isSharedProjectUrl(this.props.projectId)) {
+                // xcratch-st: shared projects carry their title in a sidecar JSON
                 const sharedProjectId = this.props.projectId;
                 fetchSharedProjectTitle(sharedProjectId).then(title => {
                     if (title && this.props.projectId === sharedProjectId) this.props.onSetProjectTitle(title);
