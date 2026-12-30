@@ -9,7 +9,7 @@ AkaDako などを使う授業のための Xcratch エディターです。
 今後の保守はこのリポジトリで行います。`xcratch-st` は、現行の https://xcratch.699.jp/st/ を出しているリポジトリです。
 
 公開 URL:
-- https://xcratch.699.jp/st2/ （学校で試すのはこちら。CloudFront 経由。設定は `scripts/setup-st2-path.sh`）
+- https://xcratch.699.jp/ （学校で使うのはこちら。CloudFront 経由。2026-12-31 に切り替え。設定は `scripts/setup-root-path.sh`）
 - https://tfabworks.github.io/xcratch-akadako/ （GitHub Pages。上記の配信元。github.io は学校で止められることがあるので案内しない）
 
 ## 本家からの変更点
@@ -67,12 +67,14 @@ URL に `#` も `?project=` も無いときは、本家と同じスタート画�
 先読み拡張のコピーを作り、`gh-pages` ブランチの直下に置きます（約 10 分）。
 先読み拡張が 1 つでも取れなかったときは、公開せずに失敗します。
 
-`https://xcratch.699.jp/st2/` で見えるようにする CloudFront の設定は `bash scripts/setup-st2-path.sh`
-（配信元をこのリポジトリの GitHub Pages に向け、`/st2` を外して渡します。何度実行しても同じ結果になります）。
+`https://xcratch.699.jp/` で見えるようにする CloudFront の設定は `bash scripts/setup-root-path.sh`
+（既定の配信元をこのリポジトリの GitHub Pages に向けます。2026-12-31 に実行済み。`--dry-run` で試し、`--rollback <バックアップ>` で戻せます）。
+切り替えの前に使っていた `https://xcratch.699.jp/st2/…` は、同じパスの `/…` に転送されます。
+共有の短縮 URL（`/share/e/<id>`・`/share/p/<id>`）は、このエディターの `/` と `/player.html` に着地します（`setup-share-path.sh`）。
 
 `xcratch.699.jp` の CloudFront まわりのスクリプトは、このリポジトリの `scripts/` に置いています。
 現行の `/st/`（`setup-st-path.sh`）と共有（`setup-share-*.sh`）は `xcratch-st` と同じものです。
-旧エディター（`https://xcratch.699.jp/`）は `https://xcratch.699.jp/2026/` でも開けます（`bash scripts/setup-2026-path.sh`、1 回だけ）。
+切り替え前に `/` で出していた旧エディターは `https://xcratch.699.jp/2026/` で開けます（`bash scripts/setup-2026-path.sh`、1 回だけ）。
 CloudFront の関数が外れて `/st/` が 404 になったときは `bash scripts/setup-reattach-functions.sh` で付け直します。
 
 ## 公開したあとの確認
@@ -80,14 +82,14 @@ CloudFront の関数が外れて `/st/` が 404 になったときは `bash scri
 公開先をヘッドレスの Chromium で開いて、独自に足した部分が動いているかを確かめます（1〜2 分）。
 
 ```bash
-npm run check:site -w packages/scratch-gui              # https://xcratch.699.jp/st2/
+npm run check:site -w packages/scratch-gui              # https://xcratch.699.jp/
 npm run check:site -w packages/scratch-gui -- st        # https://xcratch.699.jp/st/
 npm run check:site -w packages/scratch-gui -- 2026      # https://xcratch.699.jp/2026/（旧エディター）
-npm run check:site -w packages/scratch-gui -- st2 --load all                      # 先読みの拡張を全部読みこむ
+npm run check:site -w packages/scratch-gui -- root --load all                     # 先読みの拡張を全部読みこむ
 npm run check:site -w packages/scratch-gui -- http://localhost:8601/ --profile new   # 手元のビルド
 ```
 
-`/st2/` で見るもの: 配信元とファイルが同じか、スタート画面、「クラウド共有(β)」ボタン、先読みの拡張の件数と順番、
+`/` で見るもの: 配信元とファイルが同じか、スタート画面、「クラウド共有(β)」ボタン、先読みの拡張の件数と順番、
 拡張機能がコピーから読まれて `/ext/` や外部のホストに行かないこと、保存される URL の形、`bpa`、ロゴの行き先、エラーや 404 が無いこと。
 不合格があると終了コードが 1 になります。公開の直後は、キャッシュ（最大 10 分）で「配信元と同じ」が不合格になることがあります。
 

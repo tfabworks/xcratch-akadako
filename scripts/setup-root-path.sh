@@ -186,7 +186,7 @@ echo "== waiting for the distribution to deploy (a few minutes)"
 aws cloudfront wait distribution-deployed --id "$DIST"
 
 echo "== invalidate the cache of / (the old editor's files have the same names)"
-aws cloudfront create-invalidation --id "$DIST" --paths '/*' --query Invalidation.Status --output text
+aws cloudfront create-invalidation --distribution-id "$DIST" --paths '/*' --query Invalidation.Status --output text
 
 check
 echo "done: $PUBLIC_ORIGIN/"

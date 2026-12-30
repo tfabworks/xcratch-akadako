@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * xcratch-st: check a published (or local) editor in a real browser.
+ * xcratch-akadako: check a published (or local) editor in a real browser.
  *
  * Opens the editor in headless Chromium and checks what the fork promises:
  * the start screen, the "クラウド共有(β)" button, the preloaded extensions
@@ -8,10 +8,10 @@
  * itself, the URLs saved in projects, the block palette switch (bpa), the logo
  * and that there are no errors.
  *
- *   npm run check:site -w packages/scratch-gui                # https://xcratch.699.jp/st2/
+ *   npm run check:site -w packages/scratch-gui                # https://xcratch.699.jp/
  *   npm run check:site -w packages/scratch-gui -- st          # https://xcratch.699.jp/st/
  *   npm run check:site -w packages/scratch-gui -- 2026        # https://xcratch.699.jp/2026/
- *   npm run check:site -w packages/scratch-gui -- http://localhost:8602/st2/ --profile new
+ *   npm run check:site -w packages/scratch-gui -- http://localhost:8601/ --profile new
  *
  * Options:
  *   --profile new|st|old   which checks to run (default: from the target name)
@@ -32,9 +32,9 @@ import {chromium} from 'playwright-chromium';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const TARGETS = {
-    st2: {url: 'https://xcratch.699.jp/st2/', profile: 'new', origin: 'https://tfabworks.github.io/xcratch-akadako/'},
+    root: {url: 'https://xcratch.699.jp/', profile: 'new', origin: 'https://tfabworks.github.io/xcratch-akadako/'},
     st: {url: 'https://xcratch.699.jp/st/', profile: 'st', origin: 'https://xcratch-st.699.jp/'},
-    2026: {url: 'https://xcratch.699.jp/2026/', profile: 'old', origin: 'https://xcratch.699.jp/'}
+    2026: {url: 'https://xcratch.699.jp/2026/', profile: 'old'}
 };
 
 // Hosts a page may talk to besides its own. Analytics is harmless when blocked.
@@ -54,8 +54,8 @@ const parseArgs = argv => {
         else if (arg === '--help' || arg === '-h') args.help = true;
         else args.target = arg;
     }
-    const preset = TARGETS[args.target || 'st2'];
-    if (preset) return {...preset, ...args, name: args.target || 'st2'};
+    const preset = TARGETS[args.target || 'root'];
+    if (preset) return {...preset, ...args, name: args.target || 'root'};
     if (!/^https?:\/\//.test(args.target)) throw new Error(`Unknown target: ${args.target}`);
     return {profile: 'new', ...args, url: args.target.replace(/\/?$/, '/'), name: args.target};
 };

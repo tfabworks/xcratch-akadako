@@ -1,13 +1,17 @@
-// xcratch-st share: CloudFront Function (viewer-request) for https://xcratch.699.jp/share/
+// xcratch-akadako share: CloudFront Function (viewer-request) for https://xcratch.699.jp/share/
 //
 // The share feature under the editor's own host, for networks whose web filter
 // allows xcratch.699.jp but not share.699.jp / *.on.aws / *.amazonaws.com.
 //
-//   /share/e/<id>[?bpa=..&ss=..]  ->  302 https://xcratch.699.jp/st/?bpa=..#https://xcratch.699.jp/share/sb3/<id>.sb3
-//   /share/p/<id>[?bpa=..&ss=..]  ->  302 https://xcratch.699.jp/st/player.html?..#(same)
+//   /share/e/<id>[?bpa=..&ss=..]  ->  302 https://xcratch.699.jp/?bpa=..#https://xcratch.699.jp/share/sb3/<id>.sb3
+//   /share/p/<id>[?bpa=..&ss=..]  ->  302 https://xcratch.699.jp/player.html?..#(same)
 //   /share/sb3/<name>             ->  origin request for /sb3/<name>   (S3, read)
 //   /share/api                    ->  origin request for /             (presign Lambda)
 //   /share/up                     ->  origin request for /             (S3 POST upload)
+//
+// The short URLs land on the editor at `/` (xcratch-akadako) since the switch
+// of `/`; before that they landed on `/st/`. Publish this only after
+// scripts/setup-root-path.sh has run.
 //
 // Attached to the `/share/api`, `/share/up` and `/share/*` behaviors of the
 // xcratch.699.jp distribution by scripts/setup-share-path.sh.
@@ -25,7 +29,7 @@ function handler(event) {
                 params.push(k + '=' + qs[k].value);
             }
         }
-        var target = 'https://xcratch.699.jp/st/' + (m[1] === 'p' ? 'player.html' : '') +
+        var target = 'https://xcratch.699.jp/' + (m[1] === 'p' ? 'player.html' : '') +
             (params.length ? '?' + params.join('&') : '') +
             '#https://xcratch.699.jp/share/sb3/' + m[2] + '.sb3';
         return {

@@ -57,7 +57,7 @@ test_fn() {
         --event-object "fileb://$WORK/ev.json" --query 'TestResult.FunctionOutput' --output text | head -c 400
     echo
 }
-echo "test /share/e/<id>      (-> 302 /st/?bpa=2#...): $(test_fn /share/e/AbCdEfGhIjKlMnOp)"
+echo "test /share/e/<id>      (-> 302 /?bpa=2#...): $(test_fn /share/e/AbCdEfGhIjKlMnOp)"
 echo "test /share/sb3/x.sb3   (-> uri /sb3/x.sb3):     $(test_fn /share/sb3/x.sb3)"
 echo "test /share/api         (-> uri /):              $(test_fn /share/api)"
 
@@ -167,6 +167,6 @@ curl -s -m 20 -X POST -H "origin: $PUBLIC_ORIGIN" -H 'content-type: application/
     -d '{"mode":"editor","size":1}' "$PUBLIC_ORIGIN/share/api" > "$WORK/presign.json" || true
 echo "/share/api      : $(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print('ok, id', d['id']) if 'id' in d else print('unexpected', d)" "$WORK/presign.json" 2>&1 | head -c 300)"
 echo "/st/            : $(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_ORIGIN/st/")  (must still be 200)"
-echo "/               : $(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_ORIGIN/")  (old editor, must still be 200)"
+echo "/               : $(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_ORIGIN/")  (must still be 200)"
 echo "/ext/           : $(curl -s -o /dev/null -w '%{http_code}' "$PUBLIC_ORIGIN/ext/?url=microbit-more/dist/microbitMore.mjs")  (must still be 200)"
 echo "done: $PUBLIC_ORIGIN/share/  (upload itself is exercised by sharing a project from $PUBLIC_ORIGIN/st/)"
