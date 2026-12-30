@@ -2,15 +2,14 @@ name: Deploy to GitHub Pages
 
 on:
     push:
-        branches: [xcratch-st2]
+        branches: [main]
     workflow_dispatch:
 
 permissions:
     contents: write
 
-# The gh-pages branch holds two sites: the `xcratch` branch at the root (https://xcratch.699.jp/st/) and
-# this branch in `st2/` (https://xcratch.699.jp/st2/). Each deploy rebuilds one of them and carries the
-# other over from the current gh-pages, so the deploy jobs of both branches must not run at the same time.
+# Builds the editor and puts it at the root of the gh-pages branch
+# (https://tfabworks.github.io/xcratch-akadako/, which CloudFront serves at https://xcratch.699.jp/st2/).
 jobs:
     build:
         concurrency:
@@ -72,28 +71,17 @@ jobs:
             - uses: actions/download-artifact@v4
               with:
                   name: editor
-                  path: editor
-            - name: Check out the current site
-              uses: actions/checkout@v4
-              with:
-                  ref: gh-pages
-                  path: current
-            - name: Put this build into st2/ and keep the rest of the site
+                  path: site
+            - name: Check the build
               run: |
-                  mkdir site
-                  rsync -a --exclude .git current/ site/
-                  rm -rf site/st2
-                  cp -R editor site/st2
                   test -f site/index.html
-                  test -f site/st2/index.html
-                  test -f site/st2/preload/preload.json
+                  test -f site/gui.js
+                  test -f site/preload/preload.json
             - name: Deploy to gh-pages branch
               uses: peaceiris/actions-gh-pages@v4
               with:
                   github_token: ${{ secrets.GITHUB_TOKEN }}
                   publish_dir: ./site
-                  # 独自ドメイン（Route 53 で CNAME → tfabworks.github.io を設定済み）。この行を消すとドメイン設定が解除されるので注意
-                  cname: xcratch-st.699.jp
                   # keep gh-pages as a single commit: the ~30 MB build per deploy was bloating the repo
                   force_orphan: true
                   full_commit_message: "Build for ${{ github.sha }} ${{ github.event.head_commit.message }}"

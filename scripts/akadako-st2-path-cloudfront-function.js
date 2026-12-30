@@ -1,17 +1,17 @@
-// xcratch-st: CloudFront Function (viewer-request) for https://xcratch.699.jp/st2/
+// xcratch-akadako: CloudFront Function (viewer-request) for https://xcratch.699.jp/st2/
 //
 //   /st2        ->  301 /st2/ (query string kept)
-//   /st2/<path> ->  forwarded as it is
+//   /st2/<path> ->  origin request for /<path>
 //
-// The origin is the GitHub Pages site (xcratch-st.699.jp), which serves the
-// xcratch-st2 branch in its /st2/ directory, so the path is not rewritten.
-// Without the redirect GitHub Pages would answer /st2 with a redirect to its
-// own host name, which web filters at schools block. Attached to the `/st2`
-// and `/st2/*` behaviors of the xcratch.699.jp distribution by
-// scripts/setup-st2-path.sh.
+// The origin is the GitHub Pages site of this repository
+// (tfabworks.github.io, origin path /xcratch-akadako), which serves the editor
+// at its root, so the /st2 prefix is stripped before the request is forwarded.
+// Attached to the `/st2` and `/st2/*` behaviors of the xcratch.699.jp
+// distribution by scripts/setup-st2-path.sh.
 function handler(event) {
     var request = event.request;
-    if (request.uri === '/st2') {
+    var uri = request.uri;
+    if (uri === '/st2') {
         var qs = request.querystring;
         var parts = [];
         for (var key in qs) {
@@ -28,6 +28,9 @@ function handler(event) {
                 location: {value: '/st2/' + (parts.length ? '?' + parts.join('&') : '')}
             }
         };
+    }
+    if (uri.indexOf('/st2/') === 0) {
+        request.uri = uri.substring(4);
     }
     return request;
 }

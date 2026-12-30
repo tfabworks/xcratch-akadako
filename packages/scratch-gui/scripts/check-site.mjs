@@ -32,7 +32,7 @@ import {chromium} from 'playwright-chromium';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const TARGETS = {
-    st2: {url: 'https://xcratch.699.jp/st2/', profile: 'new', origin: 'https://xcratch-st.699.jp/st2/'},
+    st2: {url: 'https://xcratch.699.jp/st2/', profile: 'new', origin: 'https://tfabworks.github.io/xcratch-akadako/'},
     st: {url: 'https://xcratch.699.jp/st/', profile: 'st', origin: 'https://xcratch-st.699.jp/'},
     2026: {url: 'https://xcratch.699.jp/2026/', profile: 'old', origin: 'https://xcratch.699.jp/'}
 };
@@ -224,7 +224,7 @@ const checkLibrary = async (page, atLeast) => {
     return `${count} 件`;
 };
 
-/** Checks for the new editor (the xcratch-st2 branch). */
+/** Checks for the new editor (this repository). */
 const checkNew = async (browser, target) => {
     const expected = await readExpectedPreload();
     const manifest = await checkPreloadManifest(target, expected);

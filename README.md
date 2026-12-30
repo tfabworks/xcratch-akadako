@@ -1,17 +1,16 @@
-# xcratch-st
+# xcratch-akadako
 
+AkaDako などを使う授業のための Xcratch エディターです。
 [xcratch/scratch-editor](https://github.com/xcratch/scratch-editor) の `xcratch.github.io` ブランチ
-（公式 https://xcratch.github.io/editor/ のビルド元）をベースに、
-[tfabworks/xcratch-build](https://github.com/tfabworks/xcratch-build) の `1.patch` 相当の変更を適用したものです。
+（公式 https://xcratch.github.io/editor/ のビルド元）に、独自の変更を足しています。
+本家の新しい版（スタート画面・実行時に読む先読み拡張・ファイルの合成など）を取りこんであります。
 
-このブランチ（`xcratch-st2`）は、本家の新しい版（スタート画面・実行時に読む先読み拡張・ファイルの合成など）を
-取りこんだ、現行 `xcratch` ブランチの置き換え候補です。現行と並べて https://xcratch.699.jp/st2/ で公開します。
+2026-12-30 に [tfabworks/xcratch-st](https://github.com/tfabworks/xcratch-st) の `xcratch-st2` ブランチから分けました。
+今後の保守はこのリポジトリで行います。`xcratch-st` は、現行の https://xcratch.699.jp/st/ を出しているリポジトリです。
 
 公開 URL:
-- https://xcratch.699.jp/st2/ （このブランチ。CloudFront 経由。設定は `scripts/setup-st2-path.sh`。配信元は https://xcratch-st.699.jp/st2/）
-- https://xcratch.699.jp/st/ （CloudFront 経由。設定は `scripts/setup-st-path.sh`）
-- https://xcratch-st.699.jp/ （GitHub Pages。上記の配信元）
-- https://tfabworks.github.io/xcratch-st/ （上記へリダイレクト）
+- https://xcratch.699.jp/st2/ （学校で試すのはこちら。CloudFront 経由。設定は `scripts/setup-st2-path.sh`）
+- https://tfabworks.github.io/xcratch-akadako/ （GitHub Pages。上記の配信元。github.io は学校で止められることがあるので案内しない）
 
 ## 本家からの変更点
 
@@ -64,17 +63,15 @@ URL に `#` も `?project=` も無いときは、本家と同じスタート画�
 
 ## デプロイ
 
-`gh-pages` ブランチには 2 つのサイトが入ります。直下が `xcratch` ブランチ（`/st/`）、`st2/` がこのブランチ（`/st2/`）です。
-
-`xcratch-st2` ブランチへ push すると GitHub Actions（`.github/workflows/deploy-pages.yml`）がビルドし、
-先読み拡張のコピーを作り、いまの `gh-pages` の中身を引き継いだうえで `st2/` だけを差し替えます（約 10 分）。
+`main` ブランチへ push すると GitHub Actions（`.github/workflows/deploy-pages.yml`）がビルドし、
+先読み拡張のコピーを作り、`gh-pages` ブランチの直下に置きます（約 10 分）。
 先読み拡張が 1 つでも取れなかったときは、公開せずに失敗します。
 
-`https://xcratch.699.jp/st2/` で見えるようにする CloudFront の設定は `bash scripts/setup-st2-path.sh`（1 回だけ）。
+`https://xcratch.699.jp/st2/` で見えるようにする CloudFront の設定は `bash scripts/setup-st2-path.sh`
+（配信元をこのリポジトリの GitHub Pages に向け、`/st2` を外して渡します。何度実行しても同じ結果になります）。
 
-`xcratch` ブランチのワークフローも、`st2/` を引き継いでから置きます（2026-12-30 に対応）。
-どちらのワークフローでも、この引き継ぎの手順を消すと相手のサイトが消えます。
-
+`xcratch.699.jp` の CloudFront まわりのスクリプトは、このリポジトリの `scripts/` に置いています。
+現行の `/st/`（`setup-st-path.sh`）と共有（`setup-share-*.sh`）は `xcratch-st` と同じものです。
 旧エディター（`https://xcratch.699.jp/`）は `https://xcratch.699.jp/2026/` でも開けます（`bash scripts/setup-2026-path.sh`、1 回だけ）。
 CloudFront の関数が外れて `/st/` が 404 になったときは `bash scripts/setup-reattach-functions.sh` で付け直します。
 
