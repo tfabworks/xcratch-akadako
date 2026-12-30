@@ -508,7 +508,9 @@ class MenuBar extends React.Component {
                 <div className={styles.mainMenu}>
                     <div className={styles.fileGroup}>
                         <div className={classNames(styles.menuBarItem)}>
-                            {/* With the project list, the logo goes back to the start screen */}
+                            {/* xcratch-st: the logo goes to the site root (onClickLogo) as in /st/.
+                              * Upstream opens the start screen here when there is a project list;
+                              * that stays reachable from the File menu. */}
                             <img
                                 id="logo_img"
                                 alt="Scratch"
@@ -518,8 +520,8 @@ class MenuBar extends React.Component {
                                 })}
                                 draggable={false}
                                 src={getScratchLogo(this.props.platform)}
-                                onClick={this.props.hasProjectList ?
-                                    this.handleClickOpenStartScreen : this.props.onClickLogo}
+                                onClick={this.props.onClickLogo || (this.props.hasProjectList ?
+                                    this.handleClickOpenStartScreen : null)}
                             />
                         </div>
                         {(this.props.canChangeColorMode || this.props.canChangeLanguage || this.props.canChangeTheme) &&
