@@ -15,6 +15,7 @@
         "https://asondemita.github.io/xcx-map/dist/map.mjs",
         "https://tfabworks.github.io/xcx-cameraselector/dist/cameraselector.mjs",
         "https://tfabworks.github.io/xcx-screenshot/dist/screenshot.mjs",
+        "https://s-link.github.io/xcx-s-link-2.0/dist/slink.mjs",
         "https://yokobond.github.io/xcx-qr/dist/xcxQR.mjs",
         "https://microbit-more.github.io/dist/microbitMore.mjs",
         "https://yokobond.github.io/xcx-arduino/dist/xcxArduino.mjs",
